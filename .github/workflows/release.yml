@@ -58,7 +58,7 @@ jobs:
           node - "$prev" <<'EOF'
           const fs = require('fs')
           const prev = process.argv[2]
-          const groups = [['break', 'Breaking changes'], ['security', 'Security'], ['feat', 'New'], ['change', 'Changed'], ['fix', 'Fixed'], ['perf', 'Faster'], ['remove', 'Removed']]
+          const groups = [['break', 'Breaking changes'], ['security', 'Security'], ['feat', 'New'], ['change', 'Changed'], ['fix', 'Fixed'], ['perf', 'Performance'], ['remove', 'Removed']]
           const internal = new Set(['docs', 'test', 'build', 'refactor', 'chore', 'ci', 'style'])
           const found = Object.fromEntries(groups.map(([t]) => [t, []]))
           const other = []
