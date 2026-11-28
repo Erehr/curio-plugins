@@ -8,7 +8,7 @@ import { GLTFLoader } from '../vendor/three/addons/loaders/GLTFLoader.js'
 import { DRACOLoader } from '../vendor/three/addons/loaders/DRACOLoader.js'
 import { PLYLoader } from '../vendor/three/addons/loaders/PLYLoader.js'
 import { MeshoptDecoder } from '../vendor/three/addons/libs/meshopt_decoder.module.js'
-import { unzipSync } from '../vendor/three/addons/libs/fflate.module.js'
+import { Inflate } from '../vendor/three/addons/libs/fflate.module.js'
 import { upAxis, unzippedSize } from './model.js'
 
 export { THREE }
@@ -27,8 +27,8 @@ export class TooLarge extends Error {
 }
 
 /** The file's bytes, refused without reading them when it is larger than `limit`. */
-async function bytesOf(url, limit) {
-  const r = await fetch(url)
+async function bytesOf(url, limit, signal) {
+  const r = await fetch(url, signal ? { signal } : undefined)
   if (!r.ok) throw new Error(`the file could not be read (${r.status})`)
   const size = Number(r.headers.get('content-length') || 0)
   if (limit && size > limit) {
@@ -49,9 +49,9 @@ function besideModel(base) {
   manager.setURLModifier((url) => {
     if (/^(data|blob):/.test(url)) return url
     const plain = url.replace(/\\/g, '/')
-    if (plain.startsWith(base)) return plain
-    const name = plain.split('/').pop()
-    return base + name
+    const rel = (plain.startsWith(base) ? plain.slice(base.length) : plain).replace(/^\.\//, '')
+    if (/^(?:[a-z][a-z0-9+.-]*:|\/)/i.test(rel) || rel.split('/').includes('..')) return base + rel.split('/').pop()
+    return base + rel
   })
   return manager
 }
@@ -75,8 +75,8 @@ function track(manager) {
 
 const plainMaterial = (vertexColors = false) => new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.75, metalness: 0, vertexColors, side: THREE.DoubleSide })
 
-function meshOf(geometry, { normals = false } = {}) {
-  if (normals || !geometry.getAttribute('normal')) geometry.computeVertexNormals()
+function meshOf(geometry, { normals = false, skipNormals = false } = {}) {
+  if (!skipNormals && (normals || !geometry.getAttribute('normal'))) geometry.computeVertexNormals()
   const colours = !!geometry.getAttribute('color')
   const mesh = new THREE.Mesh(geometry, plainMaterial(colours))
   mesh.userData.plain = !colours
@@ -90,19 +90,21 @@ function pointsOf(geometry) {
   return points
 }
 
-async function readObj(buffer, base, manager) {
+async function readObj(buffer, base, manager, signal) {
   const text = new TextDecoder().decode(buffer)
   const obj = new OBJLoader(manager)
   const names = [...text.matchAll(/^\s*mtllib\s+(.+?)\s*$/gm)].map((m) => m[1])
   for (const name of names) {
+    if (signal?.aborted) throw new DOMException('Aborted', 'AbortError')
     try {
       const mtl = new MTLLoader(manager)
       mtl.setResourcePath(base)
-      const materials = mtl.parse(await fetch(manager.resolveURL(base + name)).then((r) => (r.ok ? r.text() : Promise.reject(new Error(r.status)))), base)
+      const materials = mtl.parse(await fetch(manager.resolveURL(base + name), signal ? { signal } : undefined).then((r) => (r.ok ? r.text() : Promise.reject(new Error(r.status)))), base)
       materials.preload()
       obj.setMaterials(materials)
       break
-    } catch {
+    } catch (e) {
+      if (signal?.aborted || e?.name === 'AbortError') throw e
       /* a missing .mtl leaves the model in its plain colour */
     }
   }
@@ -127,37 +129,53 @@ async function readGltf(buffer, base, manager) {
 
 /**
  * The model at `url` as a three.js object standing with Y up, and what it holds: `{ object, triangles, textured, unit, missing }`, `unit` the one the file declares.
- * `limit` refuses larger files before reading them; `up` is 'auto', 'y' or 'z'; `wait` false doesn't wait for its pictures to load.
+ * `limit` refuses larger files before reading them; `up` is 'auto', 'y' or 'z'; `wait` false doesn't wait for its pictures to load; `forFacts` skips vertex-normal calculation.
  */
-export async function loadModel(url, ext, { limit = 0, up = 'auto', wait = true } = {}) {
+export async function loadModel(url, ext, { limit = 0, up = 'auto', wait = true, signal = null, forFacts = false } = {}) {
   ext = ext.toLowerCase()
-  const buffer = await bytesOf(url, limit)
+  const buffer = await bytesOf(url, limit, signal)
+  if (signal?.aborted) throw new DOMException('Aborted', 'AbortError')
   const base = folderOf(url)
   const manager = besideModel(base)
   const missing = new Set()
-  manager.onError = (u) => missing.add(decodeURIComponent(u.slice(u.lastIndexOf('/') + 1)))
+  manager.onError = (u) => {
+    const raw = u.slice(u.lastIndexOf('/') + 1)
+    try {
+      missing.add(decodeURIComponent(raw))
+    } catch {
+      missing.add(raw)
+    }
+  }
   const settled = track(manager)
   let object
   let unit = null
   if (ext === 'stl') {
     // many programs write an STL's normals as zeros
-    object = meshOf(new STLLoader().parse(buffer), { normals: true })
+    object = meshOf(new STLLoader().parse(buffer), { normals: true, skipNormals: forFacts })
   } else if (ext === 'ply') {
     const geometry = new PLYLoader().parse(buffer)
-    object = geometry.index ? meshOf(geometry) : pointsOf(geometry)
+    object = geometry.index ? meshOf(geometry, { skipNormals: forFacts }) : pointsOf(geometry)
   } else if (ext === '3mf') {
     if (unzippedSize(new Uint8Array(buffer)) > UNZIPPED_LIMIT) throw new TooLarge('1 GB', true)
     object = new ThreeMFLoader(manager).parse(buffer)
     unit = unitOf3mf(buffer)
   } else if (ext === 'obj') {
-    object = await readObj(buffer, base, manager)
+    object = await readObj(buffer, base, manager, signal)
   } else if (ext === 'glb' || ext === 'gltf') {
     object = await readGltf(buffer, base, manager)
     unit = 'm'
   } else {
     throw new Error(`.${ext} is not a model this plugin reads`)
   }
+  if (signal?.aborted) {
+    disposeModel(object)
+    throw new DOMException('Aborted', 'AbortError')
+  }
   if (wait) await settled(TEXTURE_WAIT_MS)
+  if (signal?.aborted) {
+    disposeModel(object)
+    throw new DOMException('Aborted', 'AbortError')
+  }
   const holder = new THREE.Group()
   holder.add(object)
   if (upAxis(ext, up) === 'z') object.rotation.x = -Math.PI / 2
@@ -167,12 +185,61 @@ export async function loadModel(url, ext, { limit = 0, up = 'auto', wait = true 
 
 const UNITS = { micron: 'µm', millimeter: 'mm', centimeter: 'cm', inch: 'in', foot: 'ft', meter: 'm' }
 
-/** A 3MF's unit, from its root model part: millimetres unless it names another. */
+/** A 3MF's unit, from the start of its root model XML without unpacking the whole archive again. */
 function unitOf3mf(buffer) {
-  const parts = unzipSync(new Uint8Array(buffer), { filter: (f) => /3dmodel\.model$/i.test(f.name) })
-  const xml = Object.values(parts)[0]
-  const name = xml ? /<model\b[^>]*\bunit="([a-z]+)"/i.exec(new TextDecoder().decode(xml.subarray(0, 4096)))?.[1] : null
-  return UNITS[name?.toLowerCase()] || 'mm'
+  const bytes = new Uint8Array(buffer)
+  const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+  const td = new TextDecoder()
+  for (let at = bytes.length - 22; at >= Math.max(0, bytes.length - 22 - 65535); at--) {
+    if (v.getUint32(at, true) !== 0x06054b50) continue
+    let entry = v.getUint32(at + 16, true)
+    const count = v.getUint16(at + 10, true)
+    for (let i = 0; i < count && entry + 46 <= bytes.length; i++) {
+      if (v.getUint32(entry, true) !== 0x02014b50) break
+      const method = v.getUint16(entry + 10, true)
+      const compSize = v.getUint32(entry + 20, true)
+      const nameLen = v.getUint16(entry + 28, true)
+      const extraLen = v.getUint16(entry + 30, true)
+      const commentLen = v.getUint16(entry + 32, true)
+      const lhOffset = v.getUint32(entry + 42, true)
+      const entryName = td.decode(bytes.subarray(entry + 46, entry + 46 + nameLen))
+      entry += 46 + nameLen + extraLen + commentLen
+      if (!/3dmodel\.model$/i.test(entryName) || lhOffset + 30 > bytes.length || v.getUint32(lhOffset, true) !== 0x04034b50) continue
+      const dataStart = lhOffset + 30 + v.getUint16(lhOffset + 26, true) + v.getUint16(lhOffset + 28, true)
+      const dataEnd = Math.min(bytes.length, dataStart + compSize)
+      if (dataStart >= dataEnd) break
+      let head = ''
+      if (method === 0) {
+        head = td.decode(bytes.subarray(dataStart, Math.min(dataEnd, dataStart + 4096)))
+      } else if (method === 8) {
+        const chunks = []
+        let total = 0
+        const inf = new Inflate((chunk) => {
+          chunks.push(chunk)
+          total += chunk.length
+        })
+        try {
+          for (let pos = dataStart; pos < dataEnd && total < 4096; pos += 2048) {
+            const end = Math.min(dataEnd, pos + 2048)
+            inf.push(bytes.subarray(pos, end), end === dataEnd)
+          }
+        } catch {}
+        const joined = new Uint8Array(Math.min(4096, total))
+        let off = 0
+        for (const c of chunks) {
+          const take = Math.min(c.length, joined.length - off)
+          if (take <= 0) break
+          joined.set(c.subarray(0, take), off)
+          off += take
+        }
+        head = td.decode(joined.subarray(0, off))
+      }
+      const unitName = /<model\b[^>]*\bunit="([a-z]+)"/i.exec(head)?.[1]
+      return UNITS[unitName?.toLowerCase()] || 'mm'
+    }
+    break
+  }
+  return 'mm'
 }
 
 /** A material that only fills in for one the file doesn't have: drawn in the page's own colour. */
@@ -221,9 +288,9 @@ export function paintPlain(root, colour, { textures = true } = {}) {
   return (c) => shared.color.set(c)
 }
 
-/** Frees what the model holds on the graphics card. */
-export function disposeModel(root) {
-  const seen = new Set()
+/** Frees what the model holds on the graphics card, leaving any shared materials in `skip` untouched. */
+export function disposeModel(root, skip = null) {
+  const seen = new Set(skip || undefined)
   root.traverse((o) => {
     o.geometry?.dispose()
     for (const m of [...materialsOf(o), ...(o.userData.own ? [o.userData.own].flat() : [])]) {

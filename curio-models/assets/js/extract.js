@@ -74,7 +74,7 @@ function distinct(attr) {
 async function read({ fileUrl, ext }) {
   let model
   try {
-    model = await loadModel(fileUrl, ext, { limit: FILE_LIMIT, wait: false })
+    model = await loadModel(fileUrl, ext, { limit: FILE_LIMIT, wait: false, forFacts: true })
   } catch (e) {
     if (e instanceof TooLarge) return {}
     throw e

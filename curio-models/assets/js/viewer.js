@@ -57,6 +57,7 @@ const $ = (id) => document.getElementById(id)
 const prefs = { grid: true, edges: false, textures: true, details: false, shading: 'materials', light: 1 }
 let cur = null
 let loading = 0
+let loadAbort = null
 
 const renderer = new THREE.WebGLRenderer({ antialias: true })
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2))
@@ -79,6 +80,7 @@ const plainPoints = new THREE.PointsMaterial({ size: 2, sizeAttenuation: false }
 const normals = new THREE.MeshNormalMaterial({ side: THREE.DoubleSide })
 const wire = new THREE.MeshBasicMaterial({ wireframe: true })
 const edgeLines = new THREE.LineBasicMaterial()
+const SHARED_MATERIALS = new Set([plain, plainPoints, normals, wire, edgeLines])
 
 // drawn when something changed, and while the camera still glides
 let frame = 0
@@ -152,6 +154,11 @@ function seat() {
   model.rotation.x = upAxis(cur.item.ext, cur.up) === 'z' ? -Math.PI / 2 : 0
   holder.updateMatrixWorld(true)
   const box = new THREE.Box3().setFromObject(holder)
+  if (box.isEmpty()) {
+    cur.box = new THREE.Box3(new THREE.Vector3(-0.5, 0, -0.5), new THREE.Vector3(0.5, 1, 0.5))
+    cur.sphere = new THREE.Sphere(new THREE.Vector3(0, 0.5, 0), 1)
+    return
+  }
   const c = box.getCenter(new THREE.Vector3())
   holder.position.set(-c.x, -box.min.y, -c.z)
   holder.updateMatrixWorld(true)
@@ -191,7 +198,8 @@ function edges() {
 
 /** The view a model opens with: from above, the front and the left, the whole model in sight. */
 function fit() {
-  const { center, radius } = cur.sphere
+  const radius = Number.isFinite(cur.sphere.radius) && cur.sphere.radius > 0 ? cur.sphere.radius : 1
+  const center = Number.isFinite(cur.sphere.center.x) ? cur.sphere.center : new THREE.Vector3()
   const half = (FOV * Math.PI) / 360
   const across = camera.aspect < 1 ? (2 * Math.atan(Math.tan(half) * camera.aspect) * 180) / Math.PI : FOV
   const d = fitDistance(radius, across) * 1.15
@@ -203,7 +211,7 @@ function fit() {
 }
 
 function clip() {
-  const r = cur.sphere.radius || 1
+  const r = Number.isFinite(cur.sphere.radius) && cur.sphere.radius > 0 ? cur.sphere.radius : 1
   camera.near = r / 1000
   camera.far = r * 200
   controls.maxDistance = r * 50
@@ -295,15 +303,20 @@ function measure(id) {
   let volume = 0
   let points = 0
   let closed = true
+  let hasMesh = false
   const p = new THREE.Vector3()
   cur.model.updateMatrixWorld(true)
   cur.model.traverse((o) => {
     if (!o.isMesh || o.userData.edges) return
     const pos = o.geometry.getAttribute('position')
+    if (!pos || !pos.count) return
+    hasMesh = true
     const world = new Float32Array(pos.count * 3)
     for (let i = 0; i < pos.count; i++) {
       p.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld)
-      world.set([p.x, p.y, p.z], i * 3)
+      world[i * 3] = p.x
+      world[i * 3 + 1] = p.y
+      world[i * 3 + 2] = p.z
     }
     // the move to the floor and the turn to stand up change nothing measured; a file's own scale does, and is in matrixWorld too
     const s = solidOf(world, o.geometry.index?.array || null)
@@ -312,7 +325,7 @@ function measure(id) {
     if (s.volume == null) closed = false
     else volume += s.volume
   })
-  cur.solid = { area, volume: closed ? volume : null, points }
+  cur.solid = { area, volume: hasMesh && closed ? volume : null, points }
   details()
 }
 
@@ -350,7 +363,7 @@ function clear() {
   cur.model.traverse((o) => {
     if (o.userData.bare) [o.userData.bare].flat().forEach((m) => m.dispose())
   })
-  disposeModel(cur.holder)
+  disposeModel(cur.holder, SHARED_MATERIALS)
   cur = null
 }
 
@@ -360,6 +373,8 @@ function problem(text) {
 }
 
 async function show(item) {
+  loadAbort?.abort()
+  const ctrl = (loadAbort = new AbortController())
   const n = ++loading
   problem('')
   $('status').textContent = t('models.loading')
@@ -370,9 +385,10 @@ async function show(item) {
       curio.plugin.itemState.get({ id: item.id }).then((r) => r?.value || {}, () => ({})),
       curio.item.get({ id: item.id }).catch(() => null),
     ])
+    if (n !== loading) return
     const up = ['y', 'z'].includes(kept.up) ? kept.up : 'auto'
-    const loaded = await loadModel(url, item.ext, { limit: FILE_LIMIT, up })
-    if (n !== loading) return void disposeModel(loaded.object)
+    const loaded = await loadModel(url, item.ext, { limit: FILE_LIMIT, up, signal: ctrl.signal })
+    if (n !== loading) return void disposeModel(loaded.object, SHARED_MATERIALS)
     clear()
     const holder = loaded.object
     cur = { item, holder, model: holder.children[0], up, fields: got?.fields || {}, triangles: loaded.triangles, textured: hasPictures(holder), heavy: loaded.triangles > HEAVY, missing: loaded.missing, solid: undefined }
