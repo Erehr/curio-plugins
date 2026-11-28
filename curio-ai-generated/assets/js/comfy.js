@@ -371,7 +371,7 @@ class Graph {
         })
     }
     if (how === 'efficiency') {
-      const count = Math.trunc(toNumber(val('lora_count'), 50))
+      const count = Math.min(Math.trunc(toNumber(val('lora_count'), 50)), 100)
       const mode = val('input_mode')
       const advanced = typeof mode === 'string' && mode.toLowerCase() === 'advanced'
       const out = []
@@ -380,10 +380,10 @@ class Graph {
     }
     if (how === 'easy') {
       if (val('toggle') === false) return []
-      const count = Math.trunc(toNumber(val('num_loras'), 10))
+      const count = Math.min(Math.trunc(toNumber(val('num_loras'), 10)), 100)
       const advanced = val('mode') === 'advanced'
       const out = []
-      for (let n = 1; n <= count; n++) out.push(...(advanced ? one(val(`lora_${n}_name`), val(`lora_${n}_model_strength`), val(`lora_${n}_clip_strength`)) : one(val(`lora_${n}_name`), val(`lora_${n}_strength`), undefined, false)))
+      for (let n = 1; n <= count && has(i, `lora_${n}_name`); n++) out.push(...(advanced ? one(val(`lora_${n}_name`), val(`lora_${n}_model_strength`), val(`lora_${n}_clip_strength`)) : one(val(`lora_${n}_name`), val(`lora_${n}_strength`), undefined, false)))
       return out
     }
     if (how === 'manager') {

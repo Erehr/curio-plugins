@@ -127,21 +127,21 @@ export async function readModel(data) {
     putList('trigger_words', (text(a['activation text']) || '').split(',').map((w) => w.trim()).filter((w) => w))
     put('__annotation', text(a.notes) ?? plain(text(a.description)))
   }
-  let head = {}
-  if (HEADER_EXTS.includes(data.ext.toLowerCase())) {
+  if ((!('model_type' in out) || !('base_model' in out)) && HEADER_EXTS.includes(data.ext.toLowerCase())) {
+    let head = {}
     try {
       head = await header(data.fileUrl, data.size)
     } catch (e) {
       // a header that can't be read fails the file only when nothing beside it spoke for it
       if (!Object.keys(out).length) throw e
     }
+    const meta = head.__metadata__ && typeof head.__metadata__ === 'object' ? head.__metadata__ : {}
+    const m = (k) => text(meta[k])
+    const arch = m('modelspec.architecture') || ''
+    const lora = arch.endsWith('/lora') || m('ss_network_module') !== null || Object.keys(head).some((k) => k.includes('lora_') || k.includes('.lora.') || k.startsWith('lycoris_'))
+    put('model_type', lora ? 'LoRA' : null)
+    const base = m('ss_base_model_version') ?? (arch || null)
+    put('base_model', base && baseName(base))
   }
-  const meta = head.__metadata__ && typeof head.__metadata__ === 'object' ? head.__metadata__ : {}
-  const m = (k) => text(meta[k])
-  const arch = m('modelspec.architecture') || ''
-  const lora = arch.endsWith('/lora') || m('ss_network_module') !== null || Object.keys(head).some((k) => k.includes('lora_') || k.includes('.lora.') || k.startsWith('lycoris_'))
-  put('model_type', lora ? 'LoRA' : null)
-  const base = m('ss_base_model_version') ?? (arch || null)
-  put('base_model', base && baseName(base))
   return out
 }

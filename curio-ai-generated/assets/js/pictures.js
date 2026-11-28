@@ -8,30 +8,27 @@ const NUMBER = /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/
 const num = (s) => (typeof s === 'string' && NUMBER.test(s.trim()) ? Number(s.trim()) : null)
 
 // a seed's digits, quoted before parsing: ComfyUI's go past what a number holds exactly
-const SEED = /("(?:seed|noise_seed)"\s*:\s*)(-?\d{16,})(?=\s*[,}\]])/g
+const SEED = /(?<!\\)("(?:seed|noise_seed)"\s*:\s*)(-?\d{16,})(?=\s*[,}\]])/g
 
 /** JSON, with seeds and any other integer past what a number holds exactly kept as their digits. */
 export function parseJson(text) {
   return JSON.parse(String(text).replace(SEED, '$1"$2"'), (k, v, context) => (typeof v === 'number' && !Number.isSafeInteger(v) && Number.isInteger(v) && /^-?\d+$/.test(context?.source ?? '') ? context.source : v))
 }
 
-function isJson(text) {
+function tryParseJson(text) {
+  const s = String(text).trim()
+  if (!s) return null
+  const c = s[0]
+  if (c !== '{' && c !== '[' && c !== '"' && c !== '-' && (c < '0' || c > '9') && s !== 'true' && s !== 'false' && s !== 'null') return null
   try {
-    parseJson(text)
-    return true
+    return { value: parseJson(s) }
   } catch {
-    return false
+    return null
   }
 }
 
 /** An API-format graph: node ids mapping to `{class_type, inputs}`; null for anything else. */
-function comfyGraph(text) {
-  let v
-  try {
-    v = parseJson(String(text).trim())
-  } catch {
-    return null
-  }
+function asComfyGraph(v) {
   if (!v || typeof v !== 'object' || Array.isArray(v)) return null
   const nodes = Object.values(v)
   return nodes.length && nodes.some((n) => n && typeof n.class_type === 'string') ? v : null
@@ -41,13 +38,17 @@ function comfyGraph(text) {
 const isSetting = (k) => ['negative_prompt', 'steps', 'sampler', 'seed', 'cfg', 'model', 'model_hash'].includes(k)
 
 /** What a picture's text chunks say: `chunks` by keyword, as `item.pngText` answers them or as ComfyUI writes them into EXIF tags. */
-export function fromTextChunks(chunks) {
+export function fromTextChunks(chunks, parsed = null) {
   const out = []
-  const graph = 'prompt' in chunks ? comfyGraph(chunks.prompt) : null
-  const workflow = 'workflow' in chunks && isJson(chunks.workflow)
+  const cache = parsed ? { ...parsed } : {}
+  const parsedOf = (k) => (k in cache ? cache[k] : (cache[k] = k in chunks ? tryParseJson(chunks[k]) : null))
+  const graph = 'prompt' in chunks ? asComfyGraph(parsedOf('prompt')?.value) : null
+  const workflow = 'workflow' in chunks && !!parsedOf('workflow')
   const p = chunks.parameters
+  const pParsed = p !== undefined ? parsedOf('parameters') : null
+  const pGraph = pParsed ? asComfyGraph(pParsed.value) : null
   // settings a save node wrote as A1111 text are what the file says of itself; the graph is walked only for a file saved without them
-  let written = p !== undefined && !comfyGraph(p) && !isJson(p) ? parseA1111(p) : null
+  let written = p !== undefined && !pParsed ? parseA1111(p) : null
   if (written && !written.some(([k]) => isSetting(k))) written = null
   if (written) {
     // ComfyUI's save nodes rarely name the software; A1111's own text names its version
@@ -61,18 +62,14 @@ export function fromTextChunks(chunks) {
   }
   if (p !== undefined && !out.length) {
     // some tools put the whole graph where A1111 puts its text
-    const g = comfyGraph(p)
-    if (g) out.push(...parseComfy(g))
-    else if (!isJson(p)) out.push(...parseA1111(p))
+    if (pGraph) out.push(...parseComfy(pGraph))
+    else if (!pParsed) out.push(...parseA1111(p))
   }
   // a workflow tells only the software: ComfyUI takes the graph from the file itself, and stored it costs tens of KB an item
   if (workflow && !out.some(([k]) => k === 'software')) out.push(['software', 'ComfyUI'])
   if ('Comment' in chunks) {
-    try {
-      out.push(...parseNovelai(parseJson(chunks.Comment), chunks.Software))
-    } catch {
-      /* not NovelAI's */
-    }
+    const comment = parsedOf('Comment')
+    if (comment) out.push(...parseNovelai(comment.value, chunks.Software))
   }
   if ('Software' in chunks) out.push(['software', chunks.Software])
   return out
@@ -86,6 +83,7 @@ export function fromExif(tags) {
   const out = []
   // ComfyUI saves WebP with its graphs as "prompt:{...}" and "workflow:{...}" in text tags, Make and Model among them
   const chunks = {}
+  const parsed = {}
   const taken = new Set()
   for (const [tag, text] of Object.entries(tags)) {
     if (NOT_ASCII.has(tag)) continue
@@ -93,12 +91,16 @@ export function fromExif(tags) {
     if (at < 0) continue
     const key = text.slice(0, at)
     const body = text.slice(at + 1).trimStart()
-    if (key && /^[A-Za-z0-9_]+$/.test(key) && (body.startsWith('{') || body.startsWith('[')) && isJson(body)) {
-      chunks[key] = body
-      taken.add(tag)
+    if (key && /^[A-Za-z0-9_]+$/.test(key) && (body.startsWith('{') || body.startsWith('['))) {
+      const res = tryParseJson(body)
+      if (res) {
+        chunks[key] = body
+        parsed[key] = res
+        taken.add(tag)
+      }
     }
   }
-  if (Object.keys(chunks).length) out.push(...fromTextChunks(chunks))
+  if (Object.keys(chunks).length) out.push(...fromTextChunks(chunks, parsed))
   const comments = [tags.UserComment, tags.XPComment]
   if (!taken.has('ImageDescription')) comments.push(tags.ImageDescription?.replace(/^"|"$/g, '').trim())
   for (const c of comments.filter((c) => typeof c === 'string')) {
@@ -114,9 +116,11 @@ export function fromExif(tags) {
 /** Generation text kept in an EXIF comment. Those also hold camera and encoder notes ("CREATOR: gd-jpeg ..."), so A1111 text counts only with a negative prompt or a real setting. */
 function fromComment(text) {
   text = text.replace(/^\u0000+|\u0000+$/g, '').trim()
-  const g = comfyGraph(text)
+  if (!text) return []
+  const parsed = tryParseJson(text)
+  const g = parsed ? asComfyGraph(parsed.value) : null
   if (g) return parseComfy(g)
-  if (!text || isJson(text)) return []
+  if (parsed) return []
   const out = parseA1111(text)
   return out.some(([k]) => isSetting(k)) ? out : []
 }
