@@ -124,6 +124,10 @@ export class FlowView extends EventTarget {
 
   close() {
     this.closed = true
+    cancelAnimationFrame(this.mounting)
+    this.mounting = 0
+    cancelAnimationFrame(this.frame)
+    this.frame = 0
     this.resizes.disconnect()
     for (const item of this.items) this.unmount(item)
     this.book?.transformTarget?.removeEventListener('data', this.unprefix)
@@ -313,7 +317,10 @@ ${this.css}`
     frame.addEventListener('load', () => item.frame === frame && this.loaded(item))
     this.strip.append(frame)
     const src = await Promise.resolve(this.sections[item.index].load()).catch(() => null)
-    if (item.frame !== frame) return
+    if (item.frame !== frame) {
+      if (src) this.sections[item.index].unload?.()
+      return
+    }
     if (src) frame.src = src
     else this.unmount(item)
   }

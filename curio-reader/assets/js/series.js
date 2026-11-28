@@ -4,30 +4,59 @@ import { onLanguage, ready, t } from './text.js'
 const curio = Curio.connect()
 const $ = (id) => document.getElementById(id)
 const LIMIT = 500
+const THUMB_CONCURRENCY = 6
 
 let current = null
-let shown = ''
+let shownIds = ''
 let urls = []
 let drawSeq = 0
+let thumbActive = 0
+const thumbQueue = []
+const rowsById = new Map()
+let thumbObserver = null
 
 function clearUrls() {
   for (const u of urls) URL.revokeObjectURL(u)
   urls = []
 }
-window.addEventListener('pagehide', clearUrls)
 
-function thumbEl(id, seq) {
+function resetList() {
+  drawSeq++
+  thumbObserver?.disconnect()
+  thumbObserver = null
+  thumbQueue.length = 0
+  clearUrls()
+  rowsById.clear()
+  shownIds = ''
+  $('list').replaceChildren()
+}
+window.addEventListener('pagehide', resetList)
+
+function pumpThumbs() {
+  while (thumbActive < THUMB_CONCURRENCY && thumbQueue.length) {
+    const job = thumbQueue.shift()
+    if (job.seq !== drawSeq) continue
+    thumbActive++
+    curio.item.thumbnail({ id: job.id }).then((blob) => {
+      if (job.seq !== drawSeq || !blob) return
+      const url = URL.createObjectURL(blob)
+      urls.push(url)
+      job.box.replaceChildren(Object.assign(document.createElement('img'), { src: url, alt: '' }))
+    }, () => {}).finally(() => {
+      thumbActive--
+      pumpThumbs()
+    })
+  }
+}
+
+function thumbEl(id, seq, pending) {
   const fig = Object.assign(document.createElement('figure'), { className: 'curio-thumb' })
   fig.style.width = '40px'
   const box = Object.assign(document.createElement('div'), { className: 'curio-thumb-box' })
   box.style.height = '40px'
   fig.append(box)
-  curio.item.thumbnail({ id }).then((blob) => {
-    if (seq !== drawSeq) return
-    const url = URL.createObjectURL(blob)
-    urls.push(url)
-    box.replaceChildren(Object.assign(document.createElement('img'), { src: url, alt: '' }))
-  }, () => {})
+  pending.set(box, { id, box, seq })
+  thumbObserver.observe(box)
   return fig
 }
 
@@ -51,10 +80,7 @@ async function show(id) {
   // nothing to show without a series, so the widget hides
   if (!series) {
     document.body.hidden = true
-    shown = ''
-    drawSeq++
-    clearUrls()
-    $('list').replaceChildren()
+    resetList()
     return
   }
   const found = await curio.item.query({ query: `series = ${quote(series)}`, sort: 'field:series_index', descending: false, limit: LIMIT }).catch(() => ({ items: [] }))
@@ -65,23 +91,45 @@ async function show(id) {
   // a series of one, the book itself, has nothing more to show
   document.body.hidden = r.items.length < 2
   if (r.items.length < 2) {
-    shown = ''
-    drawSeq++
-    clearUrls()
-    $('list').replaceChildren()
+    resetList()
     return
   }
-  const key = `${series}|${r.items.map((i) => `${i.id}:${i.fields?.series_index}:${i.fields?.read_state}:${i.fields?.read_progress}`).join(',')}`
-  if (key === shown) return mark()
-  shown = key
-  const seq = ++drawSeq
-  clearUrls()
+  const listKey = `${series}|${r.items.map((i) => i.id).join(',')}`
+  if (listKey === shownIds) {
+    for (const i of r.items) {
+      const cells = rowsById.get(String(i.id))
+      if (!cells) continue
+      const f = i.fields || {}
+      cells.num.textContent = f.series_index != null ? String(Number(f.series_index)) : ''
+      cells.title.textContent = f.title || i.name.replace(/\.[^.]+$/, '')
+      cells.title.title = i.name
+      const [text, cls] = stateOf(f)
+      cells.state.className = `state ${cls}`
+      cells.state.textContent = text
+    }
+    return mark()
+  }
+  resetList()
+  shownIds = listKey
+  const seq = drawSeq
+  const pending = new WeakMap()
+  thumbObserver = new IntersectionObserver((entries) => {
+    for (const entry of entries) {
+      if (!entry.isIntersecting) continue
+      const job = pending.get(entry.target)
+      if (!job) continue
+      pending.delete(entry.target)
+      thumbObserver?.unobserve(entry.target)
+      thumbQueue.push(job)
+    }
+    pumpThumbs()
+  }, { rootMargin: '120px' })
   $('list').replaceChildren(...r.items.map((i) => {
     const f = i.fields || {}
     const row = document.createElement('div')
     row.className = 'row'
     row.dataset.id = i.id
-    const img = thumbEl(i.id, seq)
+    const img = thumbEl(i.id, seq, pending)
     const num = Object.assign(document.createElement('span'), { className: 'num', textContent: f.series_index != null ? String(Number(f.series_index)) : '' })
     const title = Object.assign(document.createElement('span'), { className: 'title', textContent: f.title || i.name.replace(/\.[^.]+$/, '') })
     title.title = i.name
@@ -90,6 +138,7 @@ async function show(id) {
     row.append(img, num, title, state)
     row.addEventListener('click', () => curio.selection.set({ ids: [i.id] }).catch(() => {}))
     row.addEventListener('dblclick', () => curio.viewer.open({ id: i.id }).catch(() => {}))
+    rowsById.set(String(i.id), { num, title, state })
     return row
   }))
   mark()
@@ -101,7 +150,6 @@ function mark() {
 
 // its text in the window's language before it first draws, and drawn again in another
 onLanguage(() => {
-  shown = ''
   if (current) show(current)
 })
 

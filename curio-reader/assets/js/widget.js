@@ -23,7 +23,14 @@ const LINKS = {
 function rowOf(scheme, value) {
   const amazon = /^amazon_([a-z]{2})$/.exec(scheme)
   if (amazon && AMAZON_SITES[amazon[1]]) return { label: `${LINKS.amazon[0]} ${amazon[1].toUpperCase()}`, value, href: `https://www.amazon.${AMAZON_SITES[amazon[1]]}/dp/${encodeURIComponent(value)}` }
-  if (scheme === 'uri' || scheme === 'url') return /^https?:\/\//i.test(value) ? { label: t('reader.book.link'), value: new URL(value).hostname, href: value } : { label: t('reader.book.link'), value }
+  if (scheme === 'uri' || scheme === 'url') {
+    if (!/^https?:\/\//i.test(value)) return { label: t('reader.book.link'), value }
+    try {
+      return { label: t('reader.book.link'), value: new URL(value).hostname, href: value }
+    } catch {
+      return { label: t('reader.book.link'), value }
+    }
+  }
   const known = LINKS[scheme]
   return known ? { label: known[0], value, href: known[1](encodeURIComponent(value)) } : { label: scheme, value }
 }

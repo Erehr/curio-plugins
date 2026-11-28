@@ -21,14 +21,27 @@ export class PictureSource {
     im.decoding = 'async'
     im.draggable = false
     const scaled = Number.isFinite(want)
+    let cancelled = false
     const done = (async () => {
-      im.src = await this.urlOf(p, scaled ? want : 0)
+      const url = await this.urlOf(p, scaled ? want : 0)
+      if (cancelled) throw new Error('cancelled')
+      im.src = url
       await im.decode()
+      if (cancelled) {
+        im.src = ''
+        throw new Error('cancelled')
+      }
       const [w, h] = [im.naturalWidth, im.naturalHeight]
       // a size Curio couldn't read ahead (a 7z still unpacking) is the picture's own, unless it came scaled
       return { el: im, bytes: w * h * 4, aspect: w && h ? w / h : 0, ...(scaled ? {} : { w, h }) }
     })()
-    return { done, cancel: () => (im.src = '') }
+    return {
+      done,
+      cancel: () => {
+        cancelled = true
+        im.src = ''
+      },
+    }
   }
 
   free(p, im) {

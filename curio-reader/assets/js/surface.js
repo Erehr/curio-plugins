@@ -72,7 +72,11 @@ export class Surface {
     this.jobs = []
     this.bytes = 0
     this.inView = null
+    this.lead = 0
+    clearTimeout(this.settle)
     clearTimeout(this.settling)
+    cancelAnimationFrame(this.frame)
+    this.frame = 0
     cancelAnimationFrame(this.resizing)
     this.resizing = 0
     this.epoch = (this.epoch || 0) + 1
@@ -394,11 +398,15 @@ export class Surface {
   }
 
   async load(p, want) {
-    const run = { want, job: this.source.load(p, want) }
+    const source = this.source
+    const run = { want, job: source.load(p, want) }
     this.running.set(p, run)
     const epoch = this.epoch
     const res = await run.job.done.catch(() => null)
-    if (this.epoch !== epoch || this.running.get(p) !== run) return
+    if (this.epoch !== epoch || this.running.get(p) !== run) {
+      if (res?.el) source.free?.(p, res.el)
+      return
+    }
     this.running.delete(p)
     if (res) this.put(p, res, want)
     else this.slots.set(p, { failed: true, want, bytes: 0 })

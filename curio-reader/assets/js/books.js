@@ -46,7 +46,7 @@ const lang = (x) => (!x ? '' : typeof x === 'string' ? x : x[Object.keys(x)[0]] 
 
 /** The stylesheet every section gets: the reader's font, size, spacing and colours over the book's own. */
 export function bookCss(s, colours, dark, appFont = 'sans-serif') {
-  const font = !s.bookFont ? '' : s.bookFont === APP_FONT ? appFont : GENERIC_FONTS.some(([f]) => f === s.bookFont) ? s.bookFont : `"${s.bookFont.replace(/["\\]/g, '')}"`
+  const font = !s.bookFont ? '' : s.bookFont === APP_FONT ? appFont : GENERIC_FONTS.includes(s.bookFont) ? s.bookFont : `"${s.bookFont.replace(/["\\]/g, '')}"`
   const align = { start: 'start !important', justify: 'justify', force: 'justify !important' }[s.bookAlign]
   const gap = Number(s.bookParagraph)
   const [bg, text, link] = colours || []
@@ -176,7 +176,7 @@ export class Books {
     this.file = file
     if (!this.fonts) this.curio.app.fonts().then((f) => (this.fonts = f), () => (this.fonts = []))
     const { FootnoteHandler } = await import('../vendor/foliate-js/footnotes.js')
-    if (token !== this.token) return
+    if (token !== this.token) return book.destroy?.()
     this.notes(FootnoteHandler)
     svgPages(book)
     this.book = book
@@ -234,6 +234,7 @@ export class Books {
     this.view?.close()
     this.view?.remove()
     this.view = null
+    this.book?.destroy?.()
     this.book = null
     this.item = null
     this.file = null

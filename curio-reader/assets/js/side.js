@@ -20,6 +20,7 @@ export class Side {
     this.has = ['contents', 'bookmarks', 'pages']
     this.contents = []
     this.marks = []
+    this.markRows = []
     this.place = { contentsAt: -1, shown: new Set(), markText: '', pages: [] }
     this.tabs = el('div', 'tabs')
     this.tabs.setAttribute('role', 'tablist')
@@ -137,8 +138,22 @@ export class Side {
     this.place = { contentsAt: -1, shown: new Set(), markText: '', pages: [], ...place }
     if (!this.open) return
     this.grid.showCurrent(this.place.pages)
-    this.drawContents()
-    this.drawMarks()
+    this.updateContentsPlace()
+    this.updateMarksPlace()
+  }
+
+  updateContentsPlace() {
+    if (this.tab !== 'contents') return
+    const at = this.place.contentsAt
+    const children = this.contentsList.children
+    for (let i = 0; i < children.length; i++) children[i].classList.toggle('current', i === at)
+    children[at]?.scrollIntoView({ block: 'nearest' })
+  }
+
+  updateMarksPlace() {
+    if (this.tab !== 'bookmarks' || this.renaming) return
+    this.markButton.textContent = this.place.markText
+    for (const { key, el: row } of this.markRows) row.classList.toggle('current', this.place.shown.has(key))
   }
 
   /** The width changed (the window, or the handle): the pages tab lays its pictures out again. */
@@ -170,6 +185,7 @@ export class Side {
   drawMarks() {
     if (this.tab !== 'bookmarks' || this.renaming) return
     this.markButton.textContent = this.place.markText
+    this.markRows = []
     if (!this.marks.length) {
       const k = this.on.keyOf
       this.marksList.replaceChildren(el('p', 'faint empty', k('bookmark') ? t('reader.marks.noneKey', { key: k('bookmark') }) : t('reader.marks.noneYet')))
@@ -183,6 +199,7 @@ export class Side {
       x.addEventListener('click', () => this.on.remove(b.key))
       r.append(x)
       r.querySelector('.label').addEventListener('dblclick', (e) => this.rename(e.target, b))
+      this.markRows.push({ key: b.key, el: r })
       return r
     }))
   }

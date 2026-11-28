@@ -20,6 +20,8 @@ export class PdfSource {
     this.pages = Array.from({ length: this.pdf.numPages }, () => ({ aspect, known: false, w: 0, h: 0, points: first.width }))
     this.marks = new Set()
     this.thumbs = new Map()
+    this.thumbLoads = new Map()
+    this.retiredThumbs = []
     this.layers = new Map()
     // what a search found, by page: [{ from: [piece, offset], to: [piece, offset] }], and the ranges marking them in the pages in view
     this.hits = new Map()
@@ -47,7 +49,11 @@ export class PdfSource {
   close() {
     this.closed = true
     for (const { url } of this.thumbs.values()) URL.revokeObjectURL(url)
+    for (const url of this.retiredThumbs) URL.revokeObjectURL(url)
+    this.retiredThumbs.length = 0
     this.thumbs.clear()
+    this.thumbLoads.clear()
+    for (const layer of this.layers.values()) layer.textLayer?.cancel?.()
     this.layers.clear()
     this.book.destroy()
   }
@@ -142,10 +148,12 @@ export class PdfSource {
     layer.links.className = 'annotationLayer'
     try {
       const page = await this.page(p)
+      if (this.closed || this.layers.get(el) !== layer) return
       const viewport = page.getViewport({ scale: 1 })
       const text = new globalThis.pdfjsLib.TextLayer({ textContentSource: page.streamTextContent(), container: layer.text, viewport })
+      layer.textLayer = text
       await text.render()
-      if (this.layers.get(el) !== layer) return
+      if (this.closed || this.layers.get(el) !== layer) return
       layer.divs = text.textDivs
       // a selection dragged past the last line ends there, as pdf.js's own viewer has it
       const end = document.createElement('div')
@@ -155,7 +163,9 @@ export class PdfSource {
       layer.page = p
       this.paint(p, layer)
       this.on.live(p)
-      await new globalThis.pdfjsLib.AnnotationLayer({ page, viewport, div: layer.links, linkService: this.links }).render({ annotations: await page.getAnnotations() })
+      const annotations = await page.getAnnotations()
+      if (this.closed || this.layers.get(el) !== layer) return
+      await new globalThis.pdfjsLib.AnnotationLayer({ page, viewport, div: layer.links, linkService: this.links }).render({ annotations })
     } catch {
       // a page without its text or links still shows
     }
@@ -165,6 +175,7 @@ export class PdfSource {
     const layer = this.layers.get(el)
     if (!layer) return
     this.layers.delete(el)
+    layer.textLayer?.cancel?.()
     layer.text.remove()
     layer.links.remove()
     this.paint(p, null)
@@ -270,12 +281,25 @@ export class PdfSource {
 
   /** A page drawn small, for the grid and the side strip. */
   async urlOf(p, size) {
+    if (this.closed) return ''
     size = size || 1024
     const had = this.thumbs.get(p)
     if (had && had.size >= size) return had.url
-    const url = URL.createObjectURL(await this.book.getPageThumbnail(p, size))
-    if (had) URL.revokeObjectURL(had.url)
-    this.thumbs.set(p, { url, size })
-    return url
+    const pending = this.thumbLoads.get(p)
+    if (pending && pending.size >= size) return pending.promise
+    const promise = (async () => {
+      const blob = await this.book.getPageThumbnail(p, size)
+      if (this.closed || !blob) return ''
+      const current = this.thumbs.get(p)
+      if (current && current.size >= size) return current.url
+      const url = URL.createObjectURL(blob)
+      if (current) this.retiredThumbs.push(current.url)
+      this.thumbs.set(p, { url, size })
+      return url
+    })().finally(() => {
+      if (this.thumbLoads.get(p)?.promise === promise) this.thumbLoads.delete(p)
+    })
+    this.thumbLoads.set(p, { size, promise })
+    return promise
   }
 }

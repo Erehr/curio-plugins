@@ -1107,18 +1107,24 @@ const MAX_CACHED_PAGES = 16
 // WebView's heap, crashing on 50 MB+ PDFs (readest #3470). Throttle here.
 const MAX_CONCURRENT_RANGES = 6
 
-export const makePDF = async file => {
+export const makePDF = async (file, { metadataOnly = false } = {}) => {
     await loadPDFJS()
     const transport = new pdfjsLib.PDFDataRangeTransport(file.size, [])
     // Bound the concurrent range reads instead of dispatching them all at once.
     let active = 0
     const queue = []
+    let loadingTask = null
     const pump = () => {
         while (active < MAX_CONCURRENT_RANGES && queue.length) {
             const [begin, end] = queue.shift()
             active++
             file.slice(begin, end).arrayBuffer()
                 .then(chunk => transport.onDataRange(begin, chunk))
+                .catch(() => {
+                    queue.length = 0
+                    transport.abort()
+                    loadingTask?.destroy()
+                })
                 .finally(() => { active--; pump() })
         }
     }
@@ -1126,7 +1132,7 @@ export const makePDF = async file => {
         queue.push([begin, end])
         pump()
     }
-    const loadingTask = pdfjsLib.getDocument({
+    loadingTask = pdfjsLib.getDocument({
         range: transport,
         wasmUrl: pdfjsURL(''),
         cMapUrl: pdfjsURL('cmaps/'),
@@ -1142,38 +1148,43 @@ export const makePDF = async file => {
     const pdf = await loadingTask.promise
     // Curio: its own page drawing (kinds/pdfpage.js) takes pages straight from pdf.js; with the four exports above, the third Curio patch
 
-    // Get viewport dimensions from first page for fixed-layout rendering
-    const firstPage = await pdf.getPage(1)
-    const firstViewport = firstPage.getViewport({ scale: 1 })
-    const book = { pdf, rendition: {
-        layout: 'pre-paginated',
-        viewport: { width: firstViewport.width, height: firstViewport.height },
-    } }
+    const book = { pdf }
+    if (!metadataOnly) {
+        // Get viewport dimensions from first page for fixed-layout rendering
+        const firstPage = await pdf.getPage(1)
+        const firstViewport = firstPage.getViewport({ scale: 1 })
+        book.rendition = {
+            layout: 'pre-paginated',
+            viewport: { width: firstViewport.width, height: firstViewport.height },
+        }
+    }
 
     const { metadata, info } = await pdf.getMetadata() ?? {}
     book.metadata = parsePDFMetadata({ info, xmp: metadata?.getRaw?.() })
 
-    // PDFs bound right-to-left (Japanese photo books, manga) declare it in the
-    // catalog's ViewerPreferences; surface it as book.dir so the fixed-layout
-    // renderer pairs and orders two-page spreads right-to-left.
-    const viewerPreferences = await pdf.getViewerPreferences().catch(() => null)
-    const direction = viewerPreferences?.get?.('Direction')
-        ?? viewerPreferences?.Direction
-    if (direction === 'R2L') book.dir = 'rtl'
+    if (!metadataOnly) {
+        // PDFs bound right-to-left (Japanese photo books, manga) declare it in the
+        // catalog's ViewerPreferences; surface it as book.dir so the fixed-layout
+        // renderer pairs and orders two-page spreads right-to-left.
+        const viewerPreferences = await pdf.getViewerPreferences().catch(() => null)
+        const direction = viewerPreferences?.get?.('Direction')
+            ?? viewerPreferences?.Direction
+        if (direction === 'R2L') book.dir = 'rtl'
 
-    const outline = await pdf.getOutline()
-    book.toc = outline ? await Promise.all(outline.map(item => makeTOCItem(item, pdf))) : null
+        const outline = await pdf.getOutline()
+        book.toc = outline ? await Promise.all(outline.map(item => makeTOCItem(item, pdf))) : null
 
-    // Page labels (PDF 32000-1 §12.4.2) are the numbers printed on the pages
-    // -- roman-numeral front matter, a body that restarts at 1 -- and are what
-    // the book's own TOC means by "page 139", as opposed to the physical index
-    // into the file. Expose them as the page list so they reach readers through
-    // the same `pageItem` channel as an EPUB page-list nav. Like PDF.js, ignore
-    // labels that merely restate the physical page numbers or are all empty.
-    const labels = await pdf.getPageLabels().catch(() => null)
-    book.pageList = labels?.some((label, i) => label && label !== String(i + 1))
-        ? labels.map((label, i) => ({ label, href: JSON.stringify(i), index: i }))
-        : null
+        // Page labels (PDF 32000-1 §12.4.2) are the numbers printed on the pages
+        // -- roman-numeral front matter, a body that restarts at 1 -- and are what
+        // the book's own TOC means by "page 139", as opposed to the physical index
+        // into the file. Expose them as the page list so they reach readers through
+        // the same `pageItem` channel as an EPUB page-list nav. Like PDF.js, ignore
+        // labels that merely restate the physical page numbers or are all empty.
+        const labels = await pdf.getPageLabels().catch(() => null)
+        book.pageList = labels?.some((label, i) => label && label !== String(i + 1))
+            ? labels.map((label, i) => ({ label, href: JSON.stringify(i), index: i }))
+            : null
+    }
 
     const cache = new Map()
     const pageCache = new Map()

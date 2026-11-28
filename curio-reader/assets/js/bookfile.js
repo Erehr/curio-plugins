@@ -19,10 +19,13 @@ async function locked(curio, item, file, ext) {
     return [...xml.matchAll(/Algorithm\s*=\s*["']([^"']+)["']/g)].some((m) => !OBFUSCATION.includes(m[1]))
   }
   if (['mobi', 'azw3', 'azw', 'prc'].includes(ext) && file.size > 100) {
-    const head = new DataView(await file.slice(0, 86).arrayBuffer())
-    const rec0 = head.getUint32(78)
-    const enc = new DataView(await file.slice(rec0 + 12, rec0 + 14).arrayBuffer()).getUint16(0)
-    return enc !== 0
+    const headBuf = await file.slice(0, 86).arrayBuffer()
+    if (headBuf.byteLength < 86) return false
+    const rec0 = new DataView(headBuf).getUint32(78)
+    if (rec0 + 14 > file.size) return false
+    const encBuf = await file.slice(rec0 + 12, rec0 + 14).arrayBuffer()
+    if (encBuf.byteLength < 2) return false
+    return new DataView(encBuf).getUint16(0) !== 0
   }
   return false
 }

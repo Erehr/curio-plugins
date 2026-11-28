@@ -60,9 +60,14 @@ export class RangeFile {
       if (runs.length && runs[runs.length - 1][1] === b - 1) runs[runs.length - 1][1] = b
       else runs.push([b, b])
     }
-    await Promise.all(runs.map(([a, z]) => this.fetchRun(a, z)))
-    for (let b = first; b <= last; b++) {
-      const data = await this.blocks.get(b)
+    for (const [a, z] of runs) this.fetchRun(a, z)
+    // hold references to our blocks before awaiting so a concurrent trim() cannot evict them mid-read
+    const entries = []
+    for (let b = first; b <= last; b++) entries.push([b, this.blocks.get(b)])
+    const resolved = await Promise.all(entries.map(([, p]) => p))
+    for (let i = 0; i < entries.length; i++) {
+      const b = entries[i][0]
+      const data = resolved[i]
       // most recently used last, for letting go of the oldest
       this.blocks.delete(b)
       this.blocks.set(b, data)
@@ -86,9 +91,9 @@ export class RangeFile {
       return bytes
     })
     for (let b = a; b <= z; b++) {
-      const p = whole.then((bytes) => bytes.subarray((b - a) * BLOCK, (b - a + 1) * BLOCK))
+      const p = whole.then((bytes) => (z === a && bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength ? bytes : bytes.slice((b - a) * BLOCK, (b - a + 1) * BLOCK)))
       this.blocks.set(b, p)
-      p.catch(() => this.blocks.delete(b))
+      p.catch(() => this.blocks.get(b) === p && this.blocks.delete(b))
     }
     return whole
   }

@@ -19,6 +19,7 @@ let settings = { ...DEFAULTS }
 let keys = {}
 let item = null
 let reading = null
+let openSeq = 0
 // what is open, for probes run in this page through the web view's debugging port
 globalThis.readerProbe = () => reading
 
@@ -81,6 +82,7 @@ function say(what) {
 }
 
 curio.on('plugin.item', async ({ data }) => {
+  const seq = ++openSeq
   reading?.close()
   reading = null
   item = data
@@ -90,25 +92,29 @@ curio.on('plugin.item', async ({ data }) => {
   main.hidden = false
   layoutSide()
   say('')
-  ready.then(() => item?.id === id && !reading && say(t('reader.opening')))
+  ready.then(() => seq === openSeq && !reading && say(t('reader.opening')))
   const isBook = BOOK_EXTS.includes((data.ext || '').toLowerCase())
   let next = comic
+  let opened = null
+  let handed = false
   if (isBook) bookCode ||= Promise.all([import('./fixedbook.js'), import('./books.js')])
   try {
     const [kept, it] = await Promise.all([curio.plugin.itemState.get({ id }).then((r) => r.value || {}, () => ({})), curio.item.get({ id }).catch(() => null), ready])
-    if (item?.id !== id) return
+    if (seq !== openSeq) return
     readState.start(id, it?.fields)
-    const opened = isBook ? await openBook(curio, data, it) : null
-    if (item?.id !== id) return opened?.book.destroy?.()
+    opened = isBook ? await openBook(curio, data, it) : null
+    if (seq !== openSeq) return opened?.book.destroy?.()
     // pages drawn at a set size read as a comic's do; text that flows has its own reading
     if (opened) next = await bookReading(opened.fixed)
-    if (item?.id !== id) return opened.book.destroy?.()
+    if (seq !== openSeq) return opened.book.destroy?.()
     reading = next
+    handed = true
     await next.open(data, kept, it, opened)
-    if (item?.id !== id) return
+    if (seq !== openSeq) return
     layoutSide()
   } catch (e) {
-    if (item?.id !== id) return
+    if (!handed) opened?.book?.destroy?.()
+    if (seq !== openSeq) return
     next.close()
     reading = null
     layoutSide()

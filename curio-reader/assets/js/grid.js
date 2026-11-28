@@ -38,7 +38,10 @@ export class Grid {
   }
 
   reset() {
+    cancelAnimationFrame(this.frame)
+    this.frame = 0
     for (const r of this.running?.values() || []) r.im.src = ''
+    for (const l of this.loaded?.values() || []) l.im.src = ''
     this.cells = new Map()
     this.loaded = new Map()
     this.running = new Map()
@@ -193,7 +196,10 @@ export class Grid {
     } catch {
       ok = false
     }
-    if (this.running.get(p) !== run) return
+    if (this.running.get(p) !== run) {
+      run.im.src = ''
+      return
+    }
     this.running.delete(p)
     const el = this.cells.get(p)
     if (ok) {
@@ -201,7 +207,9 @@ export class Grid {
       this.loaded.set(p, { im: run.im, size })
       if (old && old.isConnected) old.replaceWith(run.im)
       else el?.append(run.im)
+      if (old && old !== run.im) old.src = ''
     } else {
+      run.im.src = ''
       el?.classList.add('failed')
     }
     this.jobs = (this.jobs || []).filter((j) => j !== p)

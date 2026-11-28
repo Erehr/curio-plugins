@@ -39,20 +39,19 @@ function plainText(html) {
   return unescape(out).split(/\s+/).filter(Boolean).join(' ')
 }
 
-/** Characters and words of HTML text, markup and <head> left out; runs of whitespace count as one character. */
-function measure(html) {
-  if (!html) return [0, 0]
-  const headEnd = html.indexOf('</head>')
-  const body = headEnd >= 0 ? html.slice(headEnd + 7) : html
+/** Characters and words of HTML or plain text; runs of whitespace count as one character. */
+function measure(text, isHtml = true) {
+  if (!text) return [0, 0]
+  const body = isHtml && text.includes('</head>') ? text.slice(text.indexOf('</head>') + 7) : text
   let chars = 0
   let words = 0
   let inTag = false
   let space = true
   for (let i = 0; i < body.length; i++) {
     const c = body[i]
-    if (inTag) {
+    if (isHtml && inTag) {
       if (c === '>') inTag = false
-    } else if (c === '<') {
+    } else if (isHtml && c === '<') {
       inTag = true
     } else if (c <= ' ' || /\s/.test(c)) {
       if (!space) {
@@ -309,27 +308,29 @@ async function measureBookSections(book) {
   let read = 0
   for (const s of book.sections || []) {
     if (read > BOOK_TEXT_MAX) break
-    let html = ''
+    let text = ''
+    let isHtml = true
     try {
       if (book.loadBlob && s.id) {
         const blob = await book.loadBlob(s.id)
-        if (blob) html = await blob.text()
+        if (blob) text = await blob.text()
       } else if (s.createDocument) {
         const doc = await s.createDocument()
-        html = doc?.body?.textContent || doc?.documentElement?.textContent || ''
+        text = doc?.body?.textContent || doc?.documentElement?.textContent || ''
+        isHtml = false
       } else if (s.load) {
         const url = await s.load()
         if (typeof url === 'string') {
-          html = await fetch(url).then((r) => r.text())
+          text = await fetch(url).then((r) => r.text())
           s.unload?.()
         }
       }
     } catch {
       continue
     }
-    if (!html) continue
-    read += html.length
-    const [c, w] = measure(html)
+    if (!text) continue
+    read += text.length
+    const [c, w] = measure(text, isHtml)
     chars += c
     words += w
   }
@@ -348,8 +349,14 @@ async function readBook(data) {
   } else {
     file = await RangeFile.open(data.fileUrl, name, data.size)
   }
-  const { makeBook } = await import('../vendor/foliate-js/view.js')
-  const book = await makeBook(file)
+  let book
+  if (ext === 'pdf') {
+    const { makePDF } = await import('../vendor/foliate-js/pdf.js')
+    book = await makePDF(file, { metadataOnly: true })
+  } else {
+    const { makeBook } = await import('../vendor/foliate-js/view.js')
+    book = await makeBook(file)
+  }
   const put = builder()
   const ids = []
   try {
