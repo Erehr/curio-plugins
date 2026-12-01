@@ -71,6 +71,18 @@
           ]
         },
         {
+          "key": "codec",
+          "label": "Video codec",
+          "kind": "select",
+          "default": "auto",
+          "options": [
+            { "value": "auto", "label": "Auto (best available)" },
+            { "value": "vp9", "label": "Prefer VP9 (avoid AV1)" },
+            { "value": "h264", "label": "Prefer H.264 (most compatible)" },
+            { "value": "av01", "label": "Prefer AV1 (smallest)" }
+          ]
+        },
+        {
           "key": "subtitles",
           "label": "Subtitles",
           "kind": "select",

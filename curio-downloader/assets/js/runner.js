@@ -287,11 +287,20 @@ async function tryExpandPlaylist(data, cfg, yt, state, useExtCookies) {
   return true
 }
 
+function codecSortOf(cfg) {
+  const c = String(cfg?.codec || 'auto').trim()
+  if (c === 'vp9') return 'vcodec:vp9'
+  if (c === 'h264') return 'vcodec:h264'
+  if (c === 'av01') return 'vcodec:av01'
+  return ''
+}
+
 /** Fetches title, cover thumbnail, duration and estimated size via a compact `--print` line (never truncated by `job.output`), then parks the row as `ready`. */
 async function probeYtDlpSingle(data, cfg, yt, state, useExtCookies, audioOnly, targetUrl, soft = false) {
   const { id } = data
   const resolution = cfg.resolution || 'best'
   const container = cfg.container || 'auto'
+  const codecSort = codecSortOf(cfg)
   const args = [
     '--skip-download',
     '--no-playlist',
@@ -307,6 +316,7 @@ async function probeYtDlpSingle(data, cfg, yt, state, useExtCookies, audioOnly, 
   } else {
     const cap = /^\d+$/.test(resolution) ? resolution : null
     if (cap) args.push('-f', `bestvideo[height<=${cap}]+bestaudio/best[height<=${cap}]/best`)
+    if (codecSort) args.push('-S', codecSort)
   }
   const cookiesBrowser = cookieBrowserOf(cfg)
   if (useExtCookies) args.push('--cookies', '{cookies}')
@@ -422,14 +432,17 @@ async function runYtDlp(data, settings, state, fallbackFrom = null) {
     if (ffmpegPath) args.push('--embed-thumbnail', '--convert-thumbnails', 'jpg', '--add-metadata')
   } else {
     const cap = /^\d+$/.test(resolution) ? resolution : null
+    const codecSort = codecSortOf(cfg)
+    const preferMp4 = container === 'mp4' && !codecSort
     if (cap) {
-      const fmt = container === 'mp4'
+      const fmt = preferMp4
         ? `bestvideo[height<=${cap}][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=${cap}]+bestaudio/best[height<=${cap}]/best`
         : `bestvideo[height<=${cap}]+bestaudio/best[height<=${cap}]/best`
       args.push('-f', fmt)
-    } else if (container === 'mp4') {
+    } else if (preferMp4) {
       args.push('-f', 'bestvideo[ext=mp4]+bestaudio[ext=m4a]/bestvideo+bestaudio/best')
     }
+    if (codecSort) args.push('-S', codecSort)
     if (['mp4', 'mkv', 'webm'].includes(container)) args.push('--merge-output-format', container)
   }
 
