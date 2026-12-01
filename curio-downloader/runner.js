@@ -1,0 +1,734 @@
+// Hidden downloader runner for yt-dlp and gallery-dl using Curio's process.run and download.* APIs.
+const curio = Curio.connect()
+const active = new Map()
+const waiters = new Map()
+const LOG_LIMIT = 8192
+const CHROMIUM_BROWSERS = new Set(['chrome', 'edge', 'vivaldi', 'brave', 'opera'])
+const MIXED_VIDEO_HOSTS = /(?:^|\.)(?:reddit\.com|redd\.it|twitter\.com|x\.com|instagram\.com|bsky\.app|tumblr\.com)$/i
+
+curio.on('job.output', ({ data }) => {
+  waiters.get(data?.job)?.onOutput?.(data)
+})
+
+curio.on('job.finished', ({ data }) => {
+  waiters.get(data?.id)?.onFinished?.(data)
+})
+
+curio.on('plugin.downloadCancel', ({ data }) => {
+  const entry = active.get(data?.id)
+  if (!entry) return
+  entry.cancelled = true
+  if (entry.job) curio.job.cancel({ job: entry.job }).catch(() => {})
+})
+
+function appendLog(buf, line) {
+  const next = buf ? `${buf}\n${line}` : line
+  return next.length > LOG_LIMIT ? next.slice(next.length - LOG_LIMIT) : next
+}
+
+function parseExtraArgs(raw) {
+  const out = []
+  const s = String(raw || '').trim()
+  if (!s) return out
+  let cur = ''
+  let quote = null
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i]
+    if (quote) {
+      if (ch === quote) quote = null
+      else if (ch === '\\' && quote === '"' && i + 1 < s.length) cur += s[++i]
+      else cur += ch
+    } else if (ch === '"' || ch === "'") {
+      quote = ch
+    } else if (/\s/.test(ch)) {
+      if (cur) {
+        out.push(cur)
+        cur = ''
+      }
+    } else {
+      cur += ch
+    }
+  }
+  if (cur) out.push(cur)
+  return out
+}
+
+function resolvePath(folder, raw) {
+  const cleaned = String(raw || '').trim().replace(/^"(.*)"$/, '$1')
+  if (!cleaned) return ''
+  if (/^(?:[a-zA-Z]:[\\/]|\\\\|\/)/.test(cleaned)) return cleaned
+  const sep = folder.includes('\\') ? '\\' : '/'
+  const rel = cleaned.replace(/^\.[\\/]/, '').replace(/[\\/]+/g, sep)
+  return `${folder.replace(/[\\/]+$/, '')}${sep}${rel}`
+}
+
+function waitForJob(job, onLine) {
+  return new Promise((resolve) => {
+    let settled = false
+    const done = (info) => {
+      if (settled) return
+      settled = true
+      waiters.delete(job)
+      resolve(info)
+    }
+    waiters.set(job, {
+      onOutput: (out) => {
+        for (const line of out.lines || []) onLine(out.pipe, line)
+      },
+      onFinished: done,
+    })
+    curio.job.get({ job }).then((info) => {
+      if (info && info.state !== 'running') done(info)
+    }).catch(() => {})
+  })
+}
+
+async function findToolPath(name) {
+  const list = await curio.tool.list().catch(() => [])
+  const found = (list || []).find((t) => t.name === name)
+  return found?.found && found.path ? found.path : null
+}
+
+function hostOf(raw) {
+  try {
+    return new URL(raw).hostname.toLowerCase()
+  } catch {
+    return ''
+  }
+}
+
+function isRedditPost(raw) {
+  try {
+    const u = new URL(raw)
+    return /(?:^|\.)reddit\.com$/i.test(u.hostname) && /\/comments\//i.test(u.pathname)
+  } catch {
+    return false
+  }
+}
+
+function parseNumber(s) {
+  if (s == null || s === '') return null
+  const n = Number(s)
+  return Number.isFinite(n) && n >= 0 ? n : null
+}
+
+function cookieBrowserOf(cfg) {
+  const v = String(cfg?.cookiesBrowser || '').trim()
+  return !v || v === 'extension' ? '' : v
+}
+
+function rateLimitOf(cfg) {
+  const v = String(cfg?.limitRate || '').trim()
+  return !v || v === 'unlimited' ? '' : v
+}
+
+function browserLabel(b) {
+  const map = { chrome: 'Chrome', edge: 'Edge', firefox: 'Firefox', brave: 'Brave', vivaldi: 'Vivaldi', opera: 'Opera', safari: 'Safari' }
+  return map[b] || b
+}
+
+/** Turns common Windows Chromium cookie-lock and Reddit auth failures into clear, actionable error messages. */
+function describeError(rawError, log, cookiesBrowser, useExtCookies) {
+  const combined = `${rawError || ''}\n${log || ''}`
+  if (cookiesBrowser && CHROMIUM_BROWSERS.has(cookiesBrowser) && /Permission denied|Could not copy|App-Bound|DPAPI|failed to decrypt/i.test(combined)) {
+    return `Could not read ${browserLabel(cookiesBrowser)} cookies on Windows (Chromium locks and App-Bound-encrypts its cookie database). Switch Browser cookies to "From extension" and send via Send to Curio, or use Firefox.`
+  }
+  if (/\[Reddit\].*Account authentication is required/i.test(combined)) {
+    if (useExtCookies) return 'Reddit rejected the cookies for this post. Make sure you are logged into Reddit and cookies are enabled in Send to Curio.'
+    return 'Reddit requires login for this post. Send it via Send to Curio with cookies enabled (uncheck "Save as link"), or use Firefox cookies.'
+  }
+  return rawError || 'Download failed'
+}
+
+/** Classifies a YouTube URL so auto-generated Mix/Radio links (`list=RD...` or `start_radio=1`) stay single videos while real playlists can expand. */
+function inspectYouTubeUrl(raw) {
+  try {
+    const u = new URL(raw)
+    const host = u.hostname.toLowerCase().replace(/^(?:www\.|m\.)/, '')
+    const isYt = host === 'youtube.com' || host === 'youtu.be' || host === 'music.youtube.com'
+    if (!isYt) return { isYt: false, videoId: null, isAutoMix: false, isPlaylistPage: false, isRealPlaylist: false, cleanSingleUrl: raw }
+    let videoId = null
+    if (host === 'youtu.be') videoId = u.pathname.split('/').filter(Boolean)[0] || null
+    else if (u.pathname === '/watch') videoId = u.searchParams.get('v')
+    else if (/^\/(?:shorts|live|embed)\//.test(u.pathname)) videoId = u.pathname.split('/').filter(Boolean)[1] || null
+    const list = u.searchParams.get('list') || ''
+    const startRadio = u.searchParams.get('start_radio') === '1'
+    const isAutoMix = !!list && (startRadio || /^RD/i.test(list))
+    const isPlaylistPage = u.pathname === '/playlist' && !!list && !isAutoMix
+    const isRealPlaylist = isPlaylistPage || (!!list && !isAutoMix)
+    let cleanSingleUrl = raw
+    if (videoId && (isAutoMix || !isRealPlaylist)) {
+      const clean = new URL(u.toString())
+      clean.searchParams.delete('list')
+      clean.searchParams.delete('index')
+      clean.searchParams.delete('start_radio')
+      clean.searchParams.delete('pp')
+      cleanSingleUrl = clean.toString()
+    }
+    return { isYt: true, videoId, isAutoMix, isPlaylistPage, isRealPlaylist, cleanSingleUrl }
+  } catch {
+    return { isYt: false, videoId: null, isAutoMix: false, isPlaylistPage: false, isRealPlaylist: false, cleanSingleUrl: raw }
+  }
+}
+
+function pickEntryThumb(entry, isYt) {
+  if (typeof entry?.thumbnail === 'string' && /^https?:\/\//i.test(entry.thumbnail)) return entry.thumbnail
+  if (Array.isArray(entry?.thumbnails) && entry.thumbnails.length) {
+    const sorted = [...entry.thumbnails].filter((t) => typeof t?.url === 'string' && /^https?:\/\//i.test(t.url))
+    const medium = sorted.find((t) => (t.width || 0) >= 240 && (t.width || 0) <= 640)
+    if (medium) return medium.url
+    if (sorted.length) return sorted[sorted.length - 1].url
+  }
+  if (isYt && typeof entry?.id === 'string' && /^[A-Za-z0-9_-]{11}$/.test(entry.id)) {
+    return `https://i.ytimg.com/vi/${entry.id}/mqdefault.jpg`
+  }
+  return undefined
+}
+
+function pickEntryUrl(entry, isYt) {
+  for (const cand of [entry?.webpage_url, entry?.original_url, entry?.url]) {
+    if (typeof cand === 'string' && /^https?:\/\//i.test(cand)) return cand
+  }
+  if (isYt && typeof entry?.id === 'string' && /^[A-Za-z0-9_-]{11}$/.test(entry.id)) {
+    return `https://www.youtube.com/watch?v=${entry.id}`
+  }
+  return null
+}
+
+function formatDuration(sec) {
+  const n = Number(sec)
+  if (!Number.isFinite(n) || n <= 0) return ''
+  const s = Math.floor(n)
+  const h = Math.floor(s / 3600)
+  const m = Math.floor((s % 3600) / 60)
+  const rem = s % 60
+  return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${String(rem).padStart(2, '0')}` : `${m}:${String(rem).padStart(2, '0')}`
+}
+
+function formatBytes(b) {
+  const n = Number(b)
+  if (!Number.isFinite(n) || n <= 0) return ''
+  const K = 1024
+  if (n >= K * K * K) return `${(n / (K * K * K)).toFixed(2)} GiB`
+  if (n >= K * K) return `${(n / (K * K)).toFixed(1)} MiB`
+  if (n >= K) return `${Math.round(n / K)} KiB`
+  return `${Math.round(n)} B`
+}
+
+/** Expands a playlist into separate queue rows via compact per-entry `--print` lines so large playlists never hit process output line limits. */
+async function tryExpandPlaylist(data, cfg, yt, state, useExtCookies) {
+  const { id, url } = data
+  const looksMulti = /\/(?:playlist|playlists|sets|album|albums|collection|collections)(?:\/|$|\?)/i.test(url)
+  const shouldProbe = !data.expanded && !yt.isAutoMix && (yt.isRealPlaylist || (!yt.isYt && looksMulti))
+  if (!shouldProbe) return false
+
+  const args = [
+    '--flat-playlist',
+    '--no-warnings',
+    '--no-color',
+    '--print',
+    'CURIO_ENTRY:{"id":%(id|null)j,"url":%(url|null)j,"webpage_url":%(webpage_url|null)j,"title":%(title|null)j,"duration":%(duration|null)j,"uploader":%(uploader|null)j,"channel":%(channel|null)j,"thumbnail":%(thumbnail|null)j}',
+  ]
+  const cookiesBrowser = cookieBrowserOf(cfg)
+  if (useExtCookies) args.push('--cookies', '{cookies}')
+  else if (cookiesBrowser) args.push('--cookies-from-browser', cookiesBrowser)
+  if (data.referer) args.push('--referer', data.referer)
+  args.push(url)
+
+  await curio.download.progress({ id, text: 'Fetching playlist' })
+  if (state.cancelled) return true
+
+  const run = await curio.process.run({ tool: 'yt-dlp', args, wait: false, title: url, ...(useExtCookies ? { download: id } : {}) })
+  state.job = run.job
+  const check = await curio.download.progress({ id, job: run.job, text: 'Fetching playlist' })
+  if (state.cancelled || check?.cancelled) {
+    curio.job.cancel({ job: run.job }).catch(() => {})
+    return true
+  }
+
+  const rawEntries = []
+  const parseLine = (line) => {
+    const trimmed = line.trim()
+    if (!trimmed.startsWith('CURIO_ENTRY:')) return
+    try {
+      const obj = JSON.parse(trimmed.slice('CURIO_ENTRY:'.length))
+      if (obj && typeof obj === 'object') rawEntries.push(obj)
+    } catch {
+      /* ignore malformed entry */
+    }
+  }
+  const finished = await waitForJob(run.job, (pipe, line) => {
+    if (pipe === 'stdout') parseLine(line)
+  })
+  if (state.cancelled || finished.state === 'cancelled') return true
+  if (!rawEntries.length && finished.result?.stdout) {
+    for (const line of String(finished.result.stdout).split(/\r?\n/)) parseLine(line)
+  }
+  if (rawEntries.length <= 1) return false
+
+  const entries = []
+  for (const e of rawEntries) {
+    if (e.title === '[Deleted video]' || e.title === '[Private video]') continue
+    const entryUrl = pickEntryUrl(e, yt.isYt)
+    if (!entryUrl) continue
+    const dur = formatDuration(e.duration)
+    const uploader = typeof e.uploader === 'string' && e.uploader.trim() ? e.uploader.trim() : typeof e.channel === 'string' && e.channel.trim() ? e.channel.trim() : ''
+    const metaParts = [uploader, dur].filter(Boolean)
+    entries.push({
+      url: entryUrl,
+      title: typeof e.title === 'string' && e.title.trim() ? e.title.trim() : undefined,
+      thumbnail: pickEntryThumb(e, yt.isYt),
+      statusText: metaParts.length ? metaParts.join(' · ') : undefined,
+    })
+  }
+  if (entries.length <= 1) return false
+
+  await curio.download.expand({ id, entries, ready: !!data.probe })
+  return true
+}
+
+/** Fetches title, cover thumbnail, duration and estimated size via a compact `--print` line (never truncated by `job.output`), then parks the row as `ready`. */
+async function probeYtDlpSingle(data, cfg, yt, state, useExtCookies, audioOnly, targetUrl, soft = false) {
+  const { id } = data
+  const resolution = cfg.resolution || 'best'
+  const container = cfg.container || 'auto'
+  const args = [
+    '--skip-download',
+    '--no-playlist',
+    '--no-warnings',
+    '--no-color',
+    '--print',
+    'CURIO_PROBE:{"title":%(title|null)j,"thumbnail":%(thumbnail|null)j,"duration":%(duration|null)j,"uploader":%(uploader|null)j,"channel":%(channel|null)j,"height":%(height|null)j,"filesize":%(filesize|null)j,"filesize_approx":%(filesize_approx|null)j,"ext":%(ext|null)j,"id":%(id|null)j,"rf0":%(requested_formats.0.filesize|null)j,"rf0a":%(requested_formats.0.filesize_approx|null)j,"rf1":%(requested_formats.1.filesize|null)j,"rf1a":%(requested_formats.1.filesize_approx|null)j}',
+  ]
+  const ffmpegPath = await findToolPath('ffmpeg')
+  if (ffmpegPath) args.push('--ffmpeg-location', ffmpegPath)
+  if (audioOnly) {
+    args.push('-f', 'bestaudio/best')
+  } else {
+    const cap = /^\d+$/.test(resolution) ? resolution : null
+    if (cap) args.push('-f', `bestvideo[height<=${cap}]+bestaudio/best[height<=${cap}]/best`)
+  }
+  const cookiesBrowser = cookieBrowserOf(cfg)
+  if (useExtCookies) args.push('--cookies', '{cookies}')
+  else if (cookiesBrowser) args.push('--cookies-from-browser', cookiesBrowser)
+  if (data.referer) args.push('--referer', data.referer)
+  args.push(targetUrl)
+
+  await curio.download.progress({ id, text: 'Fetching info' })
+  if (state.cancelled) return { ok: true }
+
+  const run = await curio.process.run({ tool: 'yt-dlp', args, wait: false, title: targetUrl, ...(useExtCookies ? { download: id } : {}) })
+  state.job = run.job
+  const check = await curio.download.progress({ id, job: run.job, text: 'Fetching info' })
+  if (state.cancelled || check?.cancelled) {
+    curio.job.cancel({ job: run.job }).catch(() => {})
+    return { ok: true }
+  }
+
+  let info = null
+  let log = ''
+  let sawStderr = false
+  const parseProbe = (line) => {
+    const trimmed = line.trim()
+    if (!trimmed.startsWith('CURIO_PROBE:')) return
+    try {
+      const obj = JSON.parse(trimmed.slice('CURIO_PROBE:'.length))
+      if (obj && typeof obj === 'object') info = obj
+    } catch {
+      /* handled below */
+    }
+  }
+  const finished = await waitForJob(run.job, (pipe, line) => {
+    if (pipe === 'stdout') parseProbe(line)
+    else if (line.trim()) {
+      sawStderr = true
+      log = appendLog(log, line.trim())
+    }
+  })
+  if (state.cancelled || finished.state === 'cancelled') return { ok: true }
+  if (!info && finished.result?.stdout) {
+    for (const line of String(finished.result.stdout).split(/\r?\n/)) parseProbe(line)
+  }
+  if (!sawStderr && finished.result?.stderr) log = appendLog(log, String(finished.result.stderr).trim())
+
+  if (!info || finished.state !== 'done') {
+    const err = describeError(finished.error || 'Could not fetch video info', log, useExtCookies ? '' : cookieBrowserOf(cfg), useExtCookies)
+    if (soft) return { ok: false, error: err, rawError: finished.error || '', log }
+    await curio.download.finish({ id, error: err, log })
+    return { ok: false, error: err, log }
+  }
+
+  const pairSize = (parseNumber(info.rf0) ?? parseNumber(info.rf0a) ?? 0) + (parseNumber(info.rf1) ?? parseNumber(info.rf1a) ?? 0)
+  const size = (pairSize > 0 ? pairSize : null) ?? parseNumber(info.filesize) ?? parseNumber(info.filesize_approx)
+  const parts = []
+  if (audioOnly) parts.push(container !== 'auto' ? container.toUpperCase() : 'Audio')
+  else if (info.height) parts.push(`${info.height}p`)
+  const sizeStr = formatBytes(size)
+  if (sizeStr) parts.push(sizeStr)
+  const durStr = formatDuration(info.duration)
+  if (durStr) parts.push(durStr)
+  const uploader = typeof info.uploader === 'string' && info.uploader.trim() ? info.uploader.trim() : typeof info.channel === 'string' && info.channel.trim() ? info.channel.trim() : ''
+  if (uploader) parts.push(uploader)
+
+  const prog = { id, text: parts.join(' · ') || 'Ready' }
+  if (typeof info.title === 'string' && info.title.trim()) prog.title = info.title.trim()
+  const thumb = pickEntryThumb(info, yt.isYt)
+  if (thumb) prog.thumbnail = thumb
+  if (size != null && size > 0) prog.total = size
+  await curio.download.progress(prog).catch(() => {})
+  await curio.download.finish({ id, ready: true })
+  return { ok: true }
+}
+
+async function runYtDlp(data, settings, state, fallbackFrom = null) {
+  const { id, url } = data
+  const cfg = settings?.ytdlp || {}
+  const resolution = cfg.resolution || 'best'
+  const container = cfg.container || 'auto'
+  const subtitles = cfg.subtitles || 'none'
+  const audioOnly = resolution === 'audio' || ['mp3', 'm4a', 'opus'].includes(container)
+  const useExtCookies = !!data.hasCookies
+  const yt = inspectYouTubeUrl(url)
+
+  if (yt.videoId) {
+    await curio.download.progress({ id, text: data.probe ? 'Fetching info' : 'Starting yt-dlp', thumbnail: `https://i.ytimg.com/vi/${yt.videoId}/mqdefault.jpg` }).catch(() => {})
+  }
+
+  if (!fallbackFrom && (await tryExpandPlaylist(data, cfg, yt, state, useExtCookies))) return
+  if (state.cancelled) return
+
+  const targetUrl = yt.isAutoMix || data.expanded ? yt.cleanSingleUrl : url
+  if (data.probe) {
+    await probeYtDlpSingle(data, cfg, yt, state, useExtCookies, audioOnly, targetUrl)
+    return
+  }
+  const args = [
+    '--newline',
+    '--no-color',
+    '--progress',
+    '--no-overwrites',
+    '-o', '%(title).180B [%(id)s].%(ext)s',
+    '--progress-template', 'download:CURIO_PROG:{"done":%(progress.downloaded_bytes|null)j,"total":%(progress.total_bytes|null)j,"est":%(progress.total_bytes_estimate|null)j,"speed":%(progress._speed_str|null)j,"title":%(info.title|null)j}',
+    '--print', 'before_dl:CURIO_META:{"title":%(title|null)j,"thumbnail":%(thumbnail|null)j}',
+    '--print', 'after_move:CURIO_FILE:{"path":%(filepath|null)j,"title":%(title|null)j,"url":%(webpage_url|null)j}',
+  ]
+
+  const ffmpegPath = await findToolPath('ffmpeg')
+  if (ffmpegPath) args.push('--ffmpeg-location', ffmpegPath)
+
+  if (audioOnly) {
+    args.push('-f', 'bestaudio/best', '-x')
+    if (['mp3', 'm4a', 'opus'].includes(container)) args.push('--audio-format', container, '--audio-quality', '0')
+    if (ffmpegPath) args.push('--embed-thumbnail', '--convert-thumbnails', 'jpg', '--add-metadata')
+  } else {
+    const cap = /^\d+$/.test(resolution) ? resolution : null
+    if (cap) {
+      const fmt = container === 'mp4'
+        ? `bestvideo[height<=${cap}][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=${cap}]+bestaudio/best[height<=${cap}]/best`
+        : `bestvideo[height<=${cap}]+bestaudio/best[height<=${cap}]/best`
+      args.push('-f', fmt)
+    } else if (container === 'mp4') {
+      args.push('-f', 'bestvideo[ext=mp4]+bestaudio[ext=m4a]/bestvideo+bestaudio/best')
+    }
+    if (['mp4', 'mkv', 'webm'].includes(container)) args.push('--merge-output-format', container)
+  }
+
+  if (yt.isAutoMix || data.expanded) args.push('--no-playlist')
+
+  if (subtitles === 'embed') args.push('--write-subs', '--sub-langs', 'en.*,en', '--embed-subs')
+  else if (subtitles === 'sidecar') args.push('--write-subs', '--sub-langs', 'en.*,en')
+
+  const limitRate = rateLimitOf(cfg)
+  if (limitRate) args.push('--limit-rate', limitRate)
+  const cookiesBrowser = cookieBrowserOf(cfg)
+  if (useExtCookies) args.push('--cookies', '{cookies}')
+  else if (cookiesBrowser) args.push('--cookies-from-browser', cookiesBrowser)
+  if (data.referer) args.push('--referer', data.referer)
+  args.push(...parseExtraArgs(cfg.extraArgs))
+  args.push(targetUrl)
+
+  await curio.download.progress({ id, text: fallbackFrom ? 'Trying yt-dlp' : 'Starting yt-dlp' })
+  if (state.cancelled) return
+
+  const run = await curio.process.run({ tool: 'yt-dlp', args, wait: false, title: targetUrl, ...(useExtCookies ? { download: id } : {}) })
+  state.job = run.job
+  const check = await curio.download.progress({ id, job: run.job, text: 'Fetching info' })
+  if (state.cancelled || check?.cancelled) {
+    curio.job.cancel({ job: run.job }).catch(() => {})
+    return
+  }
+
+  const seenFiles = new Set()
+  let importChain = Promise.resolve()
+  let imported = 0
+  let log = fallbackFrom?.log ? `${fallbackFrom.log}\n--- yt-dlp fallback ---` : ''
+  let sawStderr = false
+  let lastProgressAt = 0
+
+  const enqueueImport = (entry) => {
+    importChain = importChain.then(async () => {
+      if (state.cancelled) return
+      try {
+        const res = await curio.download.file({ id, path: entry.path, name: entry.name || undefined, url: entry.url || targetUrl })
+        if (res?.ids?.length || res?.duplicates?.length) imported++
+        for (const err of res?.errors || []) log = appendLog(log, String(err))
+      } catch (e) {
+        log = appendLog(log, e?.message || String(e))
+      }
+    })
+  }
+
+  const handleStdoutLine = (line) => {
+    const trimmed = line.trim()
+    if (!trimmed) return
+    if (trimmed.startsWith('CURIO_META:')) {
+      try {
+        const m = JSON.parse(trimmed.slice('CURIO_META:'.length))
+        const payload = { id }
+        if (typeof m?.title === 'string' && m.title.trim()) payload.title = m.title.trim()
+        if (typeof m?.thumbnail === 'string' && /^https?:\/\//i.test(m.thumbnail)) payload.thumbnail = m.thumbnail
+        if (payload.title || payload.thumbnail) curio.download.progress(payload).catch(() => {})
+      } catch {
+        /* ignore malformed metadata */
+      }
+      return
+    }
+    if (trimmed.startsWith('CURIO_PROG:')) {
+      const now = Date.now()
+      if (now - lastProgressAt < 200) return
+      lastProgressAt = now
+      try {
+        const p = JSON.parse(trimmed.slice('CURIO_PROG:'.length))
+        const done = parseNumber(p?.done)
+        const total = parseNumber(p?.total) ?? parseNumber(p?.est)
+        const speed = typeof p?.speed === 'string' && p.speed.trim() && p.speed !== 'NA' ? p.speed.trim() : ''
+        const title = typeof p?.title === 'string' && p.title.trim() ? p.title.trim() : undefined
+        const pct = done != null && total ? `${Math.min(100, Math.round((done / total) * 100))}%` : ''
+        const text = [pct, speed].filter(Boolean).join(' · ')
+        const payload = { id }
+        if (done != null) payload.done = done
+        if (total != null) payload.total = total
+        if (text) payload.text = text
+        if (title) payload.title = title
+        if (done != null || total != null || text || title) {
+          curio.download.progress(payload).catch(() => {})
+        }
+      } catch {
+        /* ignore malformed progress */
+      }
+      return
+    }
+    if (trimmed.startsWith('CURIO_FILE:')) {
+      try {
+        const f = JSON.parse(trimmed.slice('CURIO_FILE:'.length))
+        const fullPath = resolvePath(run.folder, f?.path)
+        if (!fullPath || seenFiles.has(fullPath)) return
+        seenFiles.add(fullPath)
+        const name = typeof f?.title === 'string' && f.title.trim() ? f.title.trim() : null
+        const sourceUrl = typeof f?.url === 'string' && f.url.trim() ? f.url.trim() : targetUrl
+        enqueueImport({ path: fullPath, name, url: sourceUrl })
+      } catch {
+        /* ignore malformed line */
+      }
+      return
+    }
+    log = appendLog(log, trimmed)
+  }
+
+  const finished = await waitForJob(run.job, (pipe, line) => {
+    if (pipe === 'stdout') handleStdoutLine(line)
+    else if (line.trim()) {
+      sawStderr = true
+      log = appendLog(log, line.trim())
+    }
+  })
+
+  if (state.cancelled || finished.state === 'cancelled') return
+
+  for (const line of String(finished.result?.stdout || '').split(/\r?\n/)) {
+    if (line.trim().startsWith('CURIO_FILE:')) handleStdoutLine(line)
+  }
+  if (!sawStderr && finished.result?.stderr) {
+    for (const line of String(finished.result.stderr).split(/\r?\n/)) {
+      if (line.trim()) log = appendLog(log, line.trim())
+    }
+  }
+
+  await importChain
+  if (state.cancelled) return
+
+  if (finished.state !== 'done' && !seenFiles.size) {
+    const combinedRaw = finished.error || ''
+    // If yt-dlp only ran as a fallback on a non-video post, keep gallery-dl's original error when yt-dlp merely says no video exists.
+    const useOriginal = fallbackFrom && /No video formats found|Unsupported URL/i.test(`${combinedRaw}\n${log}`)
+    const err = useOriginal
+      ? fallbackFrom.error
+      : describeError(combinedRaw || 'yt-dlp failed', log, useExtCookies ? '' : cookieBrowserOf(cfg), useExtCookies)
+    await curio.download.finish({ id, error: err, log })
+    return
+  }
+  if (!seenFiles.size) {
+    await curio.download.finish({ id, error: fallbackFrom?.error || 'yt-dlp finished without producing any files', log })
+    return
+  }
+  if (!imported) {
+    await curio.download.finish({ id, error: 'Could not import downloaded files', log })
+    return
+  }
+  await curio.download.finish({ id })
+}
+
+async function runGalleryDl(data, settings, state) {
+  const { id, url } = data
+  const cfg = settings?.gallerydl || {}
+  const useExtCookies = !!data.hasCookies
+  const mixedVideoHost = MIXED_VIDEO_HOSTS.test(hostOf(url))
+
+  if (data.probe) {
+    // Reddit posts frequently host v.redd.it videos; probe with yt-dlp first so Fetch shows the real title, cover and size.
+    if (isRedditPost(url) && (await findToolPath('yt-dlp'))) {
+      const ytCfg = settings?.ytdlp || {}
+      const audioOnly = (ytCfg.resolution || 'best') === 'audio' || ['mp3', 'm4a', 'opus'].includes(ytCfg.container || 'auto')
+      const res = await probeYtDlpSingle(data, ytCfg, inspectYouTubeUrl(url), state, useExtCookies, audioOnly, url, true)
+      if (state.cancelled || res.ok) return
+      if (/Account authentication is required/i.test(`${res.rawError || ''}\n${res.log || ''}`)) {
+        await curio.download.finish({ id, error: res.error, log: res.log })
+        return
+      }
+    }
+    await curio.download.progress({ id, text: 'Ready to scan gallery' }).catch(() => {})
+    await curio.download.finish({ id, ready: true })
+    return
+  }
+
+  const args = ['-d', '.', '-o', 'extractor.ytdl.enabled=true']
+
+  if (cfg.sleepRequest && /^\d+(?:\.\d+)?$/.test(String(cfg.sleepRequest))) args.push('--sleep-request', String(cfg.sleepRequest))
+  const limitRate = rateLimitOf(cfg)
+  if (limitRate) args.push('--limit-rate', limitRate)
+  const cookiesBrowser = cookieBrowserOf(cfg)
+  if (useExtCookies) args.push('--cookies', '{cookies}')
+  else if (cookiesBrowser) args.push('--cookies-from-browser', cookiesBrowser)
+  args.push(...parseExtraArgs(cfg.extraArgs))
+  args.push(url)
+
+  await curio.download.progress({ id, text: 'Starting gallery-dl' })
+  if (state.cancelled) return
+
+  const run = await curio.process.run({ tool: 'gallery-dl', args, wait: false, title: url, ...(useExtCookies ? { download: id } : {}) })
+  state.job = run.job
+  const check = await curio.download.progress({ id, job: run.job, text: 'Scanning gallery' })
+  if (state.cancelled || check?.cancelled) {
+    curio.job.cancel({ job: run.job }).catch(() => {})
+    return
+  }
+
+  const seenFiles = new Set()
+  const retryFiles = []
+  let importChain = Promise.resolve()
+  let imported = 0
+  let log = ''
+  let sawStderr = false
+  let lastProgressAt = 0
+
+  const enqueueImport = (fullPath) => {
+    importChain = importChain.then(async () => {
+      if (state.cancelled) return
+      try {
+        const res = await curio.download.file({ id, path: fullPath, url })
+        if (res?.ids?.length || res?.duplicates?.length) imported++
+        for (const err of res?.errors || []) log = appendLog(log, String(err))
+      } catch {
+        retryFiles.push(fullPath)
+      }
+    })
+  }
+
+  const collectLine = (line, report) => {
+    const trimmed = line.trim()
+    if (!trimmed) return
+    if (trimmed.startsWith('[')) {
+      log = appendLog(log, trimmed)
+      return
+    }
+    const raw = trimmed.startsWith('# ') ? trimmed.slice(2).trim() : trimmed
+    if (!raw || /^[a-z]+:\/\//i.test(raw)) {
+      log = appendLog(log, trimmed)
+      return
+    }
+    const fullPath = resolvePath(run.folder, raw)
+    if (!fullPath || seenFiles.has(fullPath)) return
+    seenFiles.add(fullPath)
+    enqueueImport(fullPath)
+    if (report) {
+      const now = Date.now()
+      if (now - lastProgressAt >= 200 || seenFiles.size === 1) {
+        lastProgressAt = now
+        curio.download.progress({ id, done: seenFiles.size, text: `${seenFiles.size} downloaded` }).catch(() => {})
+      }
+    }
+  }
+
+  const finished = await waitForJob(run.job, (pipe, line) => {
+    if (pipe === 'stdout') collectLine(line, true)
+    else if (line.trim()) {
+      sawStderr = true
+      log = appendLog(log, line.trim())
+    }
+  })
+
+  if (state.cancelled || finished.state === 'cancelled') return
+
+  for (const line of String(finished.result?.stdout || '').split(/\r?\n/)) collectLine(line, false)
+  if (!sawStderr && finished.result?.stderr) {
+    for (const line of String(finished.result.stderr).split(/\r?\n/)) {
+      if (line.trim()) log = appendLog(log, line.trim())
+    }
+  }
+
+  await importChain
+  for (const fullPath of retryFiles) {
+    if (state.cancelled) return
+    try {
+      const res = await curio.download.file({ id, path: fullPath, url })
+      if (res?.ids?.length || res?.duplicates?.length) imported++
+      for (const err of res?.errors || []) log = appendLog(log, String(err))
+    } catch (e) {
+      log = appendLog(log, e?.message || String(e))
+    }
+  }
+
+  if (!seenFiles.size) {
+    const gdlErr = describeError(finished.error || 'gallery-dl finished without producing any files', log, useExtCookies ? '' : cookieBrowserOf(cfg), useExtCookies)
+    // Social posts on Reddit/X/Bluesky/Instagram often contain videos where yt-dlp succeeds even when gallery-dl is blocked or skips them.
+    if (mixedVideoHost && (await findToolPath('yt-dlp'))) {
+      await runYtDlp(data, settings, state, { error: gdlErr, log })
+      return
+    }
+    await curio.download.finish({ id, error: gdlErr, log })
+    return
+  }
+  if (!imported) {
+    await curio.download.finish({ id, error: 'Could not import downloaded files', log })
+    return
+  }
+  await curio.download.finish({ id })
+}
+
+curio.on('plugin.download', async ({ data }) => {
+  const { id, handler, url } = data || {}
+  if (!id || !url) return
+  const state = { job: null, cancelled: false }
+  active.set(id, state)
+  try {
+    const settings = (await curio.plugin.settings.get().catch(() => ({}))) || {}
+    if (handler === 'gallery-dl') await runGalleryDl(data, settings, state)
+    else await runYtDlp(data, settings, state)
+  } catch (e) {
+    if (!state.cancelled) {
+      await curio.download.finish({ id, error: e?.message || String(e) }).catch(() => {})
+    }
+  } finally {
+    active.delete(id)
+  }
+})

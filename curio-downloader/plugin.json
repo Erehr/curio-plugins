@@ -1,0 +1,211 @@
+{
+  "id": "curio.downloader",
+  "name": "Downloader",
+  "version": "1.0.0",
+  "min_curio": "1.1.0",
+  "author": "Curio",
+  "icon": "world-download",
+  "description": "Downloads videos, audio and image galleries directly into Curio using yt-dlp and gallery-dl.",
+  "permissions": ["library.read", "files.write", "metadata.write", "exec", "cookies"],
+  "tools": ["yt-dlp", "gallery-dl", "ffmpeg"],
+  "downloaders": [
+    {
+      "id": "yt-dlp",
+      "title": "Video & Audio",
+      "icon": "video",
+      "domains": [
+        "youtube.com",
+        "youtu.be",
+        "vimeo.com",
+        "twitch.tv",
+        "tiktok.com",
+        "soundcloud.com",
+        "bandcamp.com",
+        "dailymotion.com",
+        "bilibili.com",
+        "nicovideo.jp",
+        "rumble.com",
+        "odysee.com",
+        "loom.com",
+        "streamable.com",
+        "v.redd.it",
+        "kick.com",
+        "mixcloud.com",
+        "medal.tv",
+        "clips.twitch.tv",
+        "bitchute.com",
+        "ted.com",
+        "coub.com"
+      ],
+      "page": "runner.html",
+      "settings_key": "ytdlp",
+      "options": [
+        {
+          "key": "resolution",
+          "label": "Quality",
+          "kind": "select",
+          "default": "best",
+          "options": [
+            { "value": "best", "label": "Best available" },
+            { "value": "2160", "label": "Up to 4K (2160p)" },
+            { "value": "1440", "label": "Up to 1440p" },
+            { "value": "1080", "label": "Up to 1080p" },
+            { "value": "720", "label": "Up to 720p" },
+            { "value": "480", "label": "Up to 480p" },
+            { "value": "audio", "label": "Audio only" }
+          ]
+        },
+        {
+          "key": "container",
+          "label": "Format",
+          "kind": "select",
+          "default": "auto",
+          "options": [
+            { "value": "auto", "label": "Auto" },
+            { "value": "mp4", "label": "MP4" },
+            { "value": "mkv", "label": "MKV" },
+            { "value": "webm", "label": "WebM" },
+            { "value": "mp3", "label": "MP3 (audio)" },
+            { "value": "m4a", "label": "M4A (audio)" },
+            { "value": "opus", "label": "Opus (audio)" }
+          ]
+        },
+        {
+          "key": "subtitles",
+          "label": "Subtitles",
+          "kind": "select",
+          "default": "none",
+          "options": [
+            { "value": "none", "label": "None" },
+            { "value": "embed", "label": "Embed English" },
+            { "value": "sidecar", "label": "Download English sidecar" }
+          ]
+        },
+        {
+          "key": "limitRate",
+          "label": "Speed limit",
+          "kind": "select",
+          "default": "unlimited",
+          "options": [
+            { "value": "unlimited", "label": "Unlimited" },
+            { "value": "500K", "label": "500 KB/s" },
+            { "value": "1M", "label": "1 MB/s" },
+            { "value": "2M", "label": "2 MB/s" },
+            { "value": "5M", "label": "5 MB/s" },
+            { "value": "10M", "label": "10 MB/s" }
+          ]
+        },
+        {
+          "key": "cookiesBrowser",
+          "label": "Browser cookies",
+          "kind": "select",
+          "default": "extension",
+          "options": [
+            { "value": "extension", "label": "From extension" },
+            { "value": "chrome", "label": "Chrome" },
+            { "value": "edge", "label": "Edge" },
+            { "value": "firefox", "label": "Firefox" },
+            { "value": "brave", "label": "Brave" },
+            { "value": "vivaldi", "label": "Vivaldi" },
+            { "value": "opera", "label": "Opera" },
+            { "value": "safari", "label": "Safari" }
+          ],
+          "warn_on": ["chrome", "edge", "vivaldi", "brave", "opera"],
+          "warn_os": "windows",
+          "warn_text": "Windows locks and App-Bound-encrypts Chromium cookies; use From extension (Send to Curio) or Firefox instead."
+        },
+        { "key": "extraArgs", "label": "Extra flags", "kind": "text", "default": "", "placeholder": "--sponsorblock-remove sponsor" }
+      ],
+      "concurrency": 2,
+      "priority": 10,
+      "tools": ["yt-dlp", "ffmpeg"]
+    },
+    {
+      "id": "gallery-dl",
+      "title": "Galleries & Social",
+      "icon": "photo-down",
+      "domains": [
+        "pixiv.net",
+        "twitter.com",
+        "x.com",
+        "instagram.com",
+        "artstation.com",
+        "deviantart.com",
+        "danbooru.donmai.us",
+        "gelbooru.com",
+        "safebooru.org",
+        "yande.re",
+        "konachan.com",
+        "rule34.xxx",
+        "e621.net",
+        "tumblr.com",
+        "pinterest.com",
+        "bsky.app",
+        "reddit.com",
+        "newgrounds.com",
+        "behance.net",
+        "flickr.com",
+        "imgur.com",
+        "kemono.su",
+        "coomer.su",
+        "furaffinity.net",
+        "cara.app",
+        "unsplash.com",
+        "500px.com"
+      ],
+      "page": "runner.html",
+      "settings_key": "gallerydl",
+      "options": [
+        {
+          "key": "sleepRequest",
+          "label": "Request delay",
+          "kind": "select",
+          "default": "default",
+          "options": [
+            { "value": "default", "label": "Default" },
+            { "value": "1", "label": "1 second" },
+            { "value": "2", "label": "2 seconds" },
+            { "value": "5", "label": "5 seconds" }
+          ]
+        },
+        {
+          "key": "limitRate",
+          "label": "Speed limit",
+          "kind": "select",
+          "default": "unlimited",
+          "options": [
+            { "value": "unlimited", "label": "Unlimited" },
+            { "value": "500K", "label": "500 KB/s" },
+            { "value": "1M", "label": "1 MB/s" },
+            { "value": "2M", "label": "2 MB/s" },
+            { "value": "5M", "label": "5 MB/s" },
+            { "value": "10M", "label": "10 MB/s" }
+          ]
+        },
+        {
+          "key": "cookiesBrowser",
+          "label": "Browser cookies",
+          "kind": "select",
+          "default": "extension",
+          "options": [
+            { "value": "extension", "label": "From extension" },
+            { "value": "chrome", "label": "Chrome" },
+            { "value": "edge", "label": "Edge" },
+            { "value": "firefox", "label": "Firefox" },
+            { "value": "brave", "label": "Brave" },
+            { "value": "vivaldi", "label": "Vivaldi" },
+            { "value": "opera", "label": "Opera" },
+            { "value": "safari", "label": "Safari" }
+          ],
+          "warn_on": ["chrome", "edge", "vivaldi", "brave", "opera"],
+          "warn_os": "windows",
+          "warn_text": "Windows locks and App-Bound-encrypts Chromium cookies; use From extension (Send to Curio) or Firefox instead."
+        },
+        { "key": "extraArgs", "label": "Extra flags", "kind": "text", "default": "", "placeholder": "--filter \"extension != 'mp4'\"" }
+      ],
+      "concurrency": 1,
+      "priority": 5,
+      "tools": ["gallery-dl"]
+    }
+  ]
+}

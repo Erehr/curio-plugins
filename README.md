@@ -1,13 +1,12 @@
 <div align="center">
   <img src=".github/logo.svg" alt="Curio logo" width="76" height="76" />
   <h1>Curio Plugins</h1>
-  <p><strong>Official optional plugins for Curio.</strong><br />Ebooks, PDFs &amp; comics reader, interactive 3D model viewer, and AI generation metadata &amp; model manager — built on Curio's public API and plugin pages.</p>
+  <p><strong>Official optional plugins for Curio.</strong><br />Ebooks, PDFs &amp; comics reader, interactive 3D model viewer, AI generation metadata &amp; model manager, and yt-dlp / gallery-dl media downloader — built on Curio's public API and plugin pages.</p>
 
   <p>
     <img src="https://img.shields.io/badge/license-GPL--3.0-3B9160?style=flat-square" alt="License: GNU GPL v3" />
-    <img src="https://img.shields.io/badge/plugins-3%20official-2b2f36?style=flat-square" alt="3 official plugins" />
+    <img src="https://img.shields.io/badge/plugins-4%20official-2b2f36?style=flat-square" alt="4 official plugins" />
     <img src="https://img.shields.io/badge/Curio-Plugin%20API%20v1-2b2f36?style=flat-square" alt="Curio Plugin API v1" />
-    <img src="https://img.shields.io/badge/network-none%20required-3B9160?style=flat-square" alt="Offline only" />
   </p>
 
   <p>
@@ -23,7 +22,7 @@
 
 ## Overview
 
-Each top-level directory in this repository is a standalone plugin for [**Curio**](https://github.com/Erehr/curio). All three are built solely on Curio's public API, declarative `plugin.json` manifest, and sandboxed plugin pages — nothing inside Curio depends on them. Without them, Curio still indexes these files normally with standard thumbnails and built-in properties; enabling a plugin adds rich viewers, custom thumbnailers, metadata extraction, Inspector widgets, and search filters.
+Each top-level directory in this repository is a standalone plugin for [**Curio**](https://github.com/Erehr/curio). All four are built solely on Curio's public API, declarative `plugin.json` manifest, and sandboxed plugin pages — nothing inside Curio depends on them. Without them, Curio still indexes these files normally with standard thumbnails and built-in properties; enabling a plugin adds rich viewers, custom thumbnailers, metadata extraction, Inspector widgets, search filters, or integrated media downloaders.
 
 ---
 
@@ -34,6 +33,7 @@ Each top-level directory in this repository is a standalone plugin for [**Curio*
 | **Reader** | [`curio-reader`](curio-reader/) | `epub`, `pdf`, `mobi`, `azw3`, `azw`, `prc`, `fb2`, `fbz`, `cbz`, `cb7` | Full book, PDF & comic viewer, layouts & RTL spreads, bookmarks, reading progress, 14 indexed fields, Book/Series/Genres Inspector widgets. |
 | **3D Models** | [`curio-models`](curio-models/) | `stl`, `3mf`, `obj` (`+ .mtl`), `gltf` (`+ .bin`), `glb`, `ply` | Interactive Three.js viewer & thumbnail renderer, orbit/grid/wireframe/texture controls, triangle/size/unit fields, grouped `Model size (mm)` filter. |
 | **AI Generation** | [`curio-ai-generated`](curio-ai-generated/) | Images (`png`, `jpg`, `webp`, `heic`, `avif`, RAW…) & models (`safetensors`, `sft`, `ckpt`, `gguf`) | Extracts A1111/Forge, ComfyUI & NovelAI prompts/LoRAs, groups model previews & Civitai sidecars, reverse-searches matching images from a model file. |
+| **Downloader** | [`curio-downloader`](curio-downloader/) | Video, audio & image galleries (`yt-dlp`, `gallery-dl`) | Integrates `yt-dlp` and `gallery-dl` into Curio's **Downloads** window with live progress, per-downloader toggles and embedded quality/format settings. |
 
 ### Reader (`curio-reader`)
 - **Unified reading experience**: Read EPUB, MOBI, AZW3, FB2, PDF, and CBZ/CB7 comic archives inside Curio's viewer with single-page, double-page spread, continuous scroll, right-to-left (manga) mode, comic page grids, in-book search, table of contents, footnotes, and bookmarks.
@@ -50,6 +50,11 @@ Each top-level directory in this repository is a standalone plugin for [**Curio*
 - **Model weight management**: Recognizes `.safetensors`, `.sft`, `.ckpt`, and `.gguf` files, groups sibling preview images (as cover) and Civitai JSON metadata sidecars, and indexes `model_type`, `base_model`, `model_version`, `creator`, and `trigger_words`.
 - **Cross-lookup**: Opening a checkpoint or LoRA file jumps straight to all images in your library generated with that model (`open.show_with`).
 
+### Downloader (`curio-downloader`)
+- **Queue integration**: Registers `yt-dlp` (YouTube, Vimeo, Twitch, TikTok, SoundCloud, Bandcamp and more) and `gallery-dl` (Pixiv, X/Twitter, Instagram, ArtStation, DeviantArt, Danbooru, Bluesky, Reddit and more) directly inside Curio's **Downloads** window.
+- **Cross-platform, no binaries bundled**: Pure HTML and JavaScript invoking your installed `yt-dlp`, `gallery-dl` and optional `ffmpeg` from **Settings › Plugins › Tools**.
+- **Embedded controls**: Quality, format, playlist, subtitle, file limit, browser-cookie and extra-flag controls live directly inside the **Downloads** sidebar. See [`curio-downloader/README.md`](curio-downloader/README.md).
+
 ---
 
 ## Installation
@@ -57,7 +62,7 @@ Each top-level directory in this repository is a standalone plugin for [**Curio*
 You can install individual plugins directly from a cloned checkout or downloaded release archive:
 
 1. Open **Settings › Plugins** in Curio.
-2. Click **Add plugin folder** and select one of the plugin directories containing `plugin.json` (`curio-reader`, `curio-models`, or `curio-ai-generated`).
+2. Click **Add plugin folder** and select one of the plugin directories containing `plugin.json` (`curio-reader`, `curio-models`, `curio-ai-generated`, or `curio-downloader`).
 3. Curio registers the folder, enables the plugin for the active library, and grants its declared permissions.
 4. For existing libraries, expand the plugin row in **Settings › Plugins** and click **Read missing** to extract metadata and generate thumbnails for files already in the library.
 
@@ -69,13 +74,14 @@ Alternatively, copy any plugin directory (`curio-reader/`, `curio-models/`, `cur
 
 ## Permissions
 
-Every plugin runs inside Curio's sandboxed `plugin://` runtime with zero network access and zero external process execution:
+Every plugin runs inside Curio's sandboxed `plugin://` runtime with only the permissions it declares:
 
 | Plugin | Permissions requested in `plugin.json` | Network / Exec |
 |---|---|---|
 | `curio-reader` | `metadata.read`, `metadata.write`, `files.read`, `files.write`, `ui` | None |
 | `curio-models` | `metadata.read`, `metadata.write`, `files.read`, `ui` | None |
 | `curio-ai-generated` | `files.read` | None |
+| `curio-downloader` | `library.read`, `files.write`, `metadata.write`, `exec` | Runs system `yt-dlp` / `gallery-dl` |
 
 You can review or restrict any permission per library by expanding the plugin row in **Settings › Plugins**.
 

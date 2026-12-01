@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       plugin:
-        description: The plugin's folder (curio-reader, curio-models, curio-ai-generated)
+        description: The plugin's folder (curio-reader, curio-models, curio-ai-generated, curio-downloader)
         required: true
   push:
     tags: ["*-v*"]
