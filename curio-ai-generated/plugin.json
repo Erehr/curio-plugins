@@ -2,10 +2,71 @@
   "id": "curio.ai-generated",
   "name": "AI generation",
   "version": "1.0.0",
+  "min_curio": "1.1.0",
   "author": "Curio",
   "icon": "sparkles",
-  "description": "Shows prompts and settings for AI-generated pictures, plus metadata and previews for models.",
-  "permissions": ["files.read"],
+  "description": "Shows prompts and settings for AI-generated pictures, plus metadata, previews and Civitai downloads for images and models.",
+  "permissions": ["library.read", "files.read", "files.write", "metadata.write", "network", "cookies"],
+  "network": ["civitai.com", "civitai.red", "civitai.green", "image.civitai.com", "*.civitai.com", "*.civitai.red", "*.civitai.green"],
+  "downloaders": [
+    {
+      "id": "civitai",
+      "title": "CivitAI",
+      "icon": "sparkles",
+      "patterns": [
+        "https://civitai.com/images/*",
+        "https://civitai.com/posts/*",
+        "https://civitai.com/models/*",
+        "https://civitai.com/api/download/models/*",
+        "https://civitai.red/images/*",
+        "https://civitai.red/posts/*",
+        "https://civitai.red/models/*",
+        "https://civitai.red/api/download/models/*",
+        "https://civitai.green/images/*",
+        "https://civitai.green/posts/*",
+        "https://civitai.green/models/*",
+        "https://civitai.green/api/download/models/*"
+      ],
+      "page": "downloader.html",
+      "settings_key": "civitai",
+      "options": [
+        { "key": "apiKey", "label": "API key", "kind": "password", "default": "", "placeholder": "Optional (gated models)" },
+        {
+          "key": "modelFormat",
+          "label": "Model format",
+          "kind": "select",
+          "default": "SafeTensor",
+          "options": [
+            { "value": "SafeTensor", "label": "SafeTensor" },
+            { "value": "GGUF", "label": "GGUF" },
+            { "value": "PickleTensor", "label": "PickleTensor" },
+            { "value": "Any", "label": "Any" }
+          ]
+        },
+        {
+          "key": "modelPrecision",
+          "label": "Precision",
+          "kind": "select",
+          "default": "any",
+          "options": [
+            { "value": "any", "label": "Any" },
+            { "value": "fp32", "label": "FP32" },
+            { "value": "bf32", "label": "BF32" },
+            { "value": "fp16", "label": "FP16" },
+            { "value": "bf16", "label": "BF16" },
+            { "value": "fp8", "label": "FP8" },
+            { "value": "int8", "label": "INT8" },
+            { "value": "nf4", "label": "NF4" },
+            { "value": "int4", "label": "INT4" }
+          ]
+        },
+        { "key": "savePreview", "label": "Save model preview image as cover", "kind": "boolean", "default": true },
+        { "key": "saveMetadata", "label": "Save LoRA Manager metadata (.metadata.json)", "kind": "boolean", "default": true }
+      ],
+      "concurrency": 2,
+      "priority": 20
+    }
+  ],
   "fields": [
     { "key": "prompt", "label": "Prompt", "type": "text", "widget": "block", "description": "Positive prompt" },
     { "key": "negative_prompt", "label": "Negative prompt", "type": "text", "widget": "block", "description": "Negative prompt" },
