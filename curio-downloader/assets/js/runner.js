@@ -1,4 +1,6 @@
 // Hidden downloader runner for yt-dlp and gallery-dl using Curio's process.run and download.* APIs.
+import { ready, t } from './text.js'
+
 const curio = Curio.connect()
 const active = new Map()
 const waiters = new Map()
@@ -138,13 +140,13 @@ function browserLabel(b) {
 function describeError(rawError, log, cookiesBrowser, useExtCookies) {
   const combined = `${rawError || ''}\n${log || ''}`
   if (cookiesBrowser && CHROMIUM_BROWSERS.has(cookiesBrowser) && /Permission denied|Could not copy|App-Bound|DPAPI|failed to decrypt/i.test(combined)) {
-    return `Could not read ${browserLabel(cookiesBrowser)} cookies on Windows (Chromium locks and App-Bound-encrypts its cookie database). Switch Browser cookies to "From extension" and send via Send to Curio, or use Firefox.`
+    return t('downloader.error.browserCookies', { browser: browserLabel(cookiesBrowser) })
   }
   if (/\[Reddit\].*Account authentication is required/i.test(combined)) {
-    if (useExtCookies) return 'Reddit rejected the cookies for this post. Make sure you are logged into Reddit and cookies are enabled in Send to Curio.'
-    return 'Reddit requires login for this post. Send it via Send to Curio with cookies enabled (uncheck "Save as link"), or use Firefox cookies.'
+    if (useExtCookies) return t('downloader.error.redditCookies')
+    return t('downloader.error.redditLogin')
   }
-  return rawError || 'Download failed'
+  return rawError || t('downloader.error.failed')
 }
 
 /** Subtitle files as companions of their video: plain English under the video's own name, where Curio's player looks, the others with their language. */
@@ -165,9 +167,9 @@ function report(state, payload) {
 
 /** Ends a download that added files: failed with its log when the program stopped early or a file could not be imported, so a part is never taken for the whole. */
 async function finishWith(id, finished, imported, seen, log, cookiesBrowser, useExtCookies) {
-  const added = imported === 1 ? '1 file added' : `${imported} files added`
-  if (finished.state !== 'done') return curio.download.finish({ id, error: `${added}, then it stopped: ${describeError(finished.error, log, cookiesBrowser, useExtCookies)}`, log })
-  if (imported < seen) return curio.download.finish({ id, error: `${added}, ${seen - imported} could not be imported`, log })
+  const added = { count: imported.toLocaleString() }
+  if (finished.state !== 'done') return curio.download.finish({ id, error: t('downloader.error.stopped', { ...added, reason: describeError(finished.error, log, cookiesBrowser, useExtCookies) }, imported), log })
+  if (imported < seen) return curio.download.finish({ id, error: t('downloader.error.partly', { ...added, failed: (seen - imported).toLocaleString() }, imported), log })
   return curio.download.finish({ id })
 }
 
@@ -266,12 +268,12 @@ async function tryExpandPlaylist(data, cfg, yt, state, useExtCookies) {
   if (data.referer) args.push('--referer', data.referer)
   args.push(url)
 
-  await curio.download.progress({ id, text: 'Fetching playlist' })
+  await curio.download.progress({ id, text: t('downloader.state.playlist') })
   if (state.cancelled) return true
 
   const run = await curio.process.run({ tool: 'yt-dlp', args, wait: false, title: url, ...(useExtCookies ? { download: id } : {}) })
   state.job = run.job
-  const check = await curio.download.progress({ id, job: run.job, text: 'Fetching playlist' })
+  const check = await curio.download.progress({ id, job: run.job, text: t('downloader.state.playlist') })
   if (state.cancelled || check?.cancelled) {
     curio.job.cancel({ job: run.job }).catch(() => {})
     return true
@@ -354,12 +356,12 @@ async function probeYtDlpSingle(data, cfg, yt, state, useExtCookies, audioOnly, 
   if (data.referer) args.push('--referer', data.referer)
   args.push(targetUrl)
 
-  await curio.download.progress({ id, text: 'Fetching info' })
+  await curio.download.progress({ id, text: t('downloader.state.info') })
   if (state.cancelled) return { ok: true }
 
   const run = await curio.process.run({ tool: 'yt-dlp', args, wait: false, title: targetUrl, ...(useExtCookies ? { download: id } : {}) })
   state.job = run.job
-  const check = await curio.download.progress({ id, job: run.job, text: 'Fetching info' })
+  const check = await curio.download.progress({ id, job: run.job, text: t('downloader.state.info') })
   if (state.cancelled || check?.cancelled) {
     curio.job.cancel({ job: run.job }).catch(() => {})
     return { ok: true }
@@ -392,7 +394,7 @@ async function probeYtDlpSingle(data, cfg, yt, state, useExtCookies, audioOnly, 
   if (!sawStderr && finished.result?.stderr) log = appendLog(log, String(finished.result.stderr).trim())
 
   if (!info || finished.state !== 'done') {
-    const err = describeError(finished.error || 'Could not fetch video info', log, useExtCookies ? '' : cookieBrowserOf(cfg), useExtCookies)
+    const err = describeError(finished.error || t('downloader.error.noInfo'), log, useExtCookies ? '' : cookieBrowserOf(cfg), useExtCookies)
     if (soft) return { ok: false, error: err, rawError: finished.error || '', log }
     await curio.download.finish({ id, error: err, log })
     return { ok: false, error: err, log }
@@ -401,7 +403,7 @@ async function probeYtDlpSingle(data, cfg, yt, state, useExtCookies, audioOnly, 
   const pairSize = (parseNumber(info.rf0) ?? parseNumber(info.rf0a) ?? 0) + (parseNumber(info.rf1) ?? parseNumber(info.rf1a) ?? 0)
   const size = (pairSize > 0 ? pairSize : null) ?? parseNumber(info.filesize) ?? parseNumber(info.filesize_approx)
   const parts = []
-  if (audioOnly) parts.push(container !== 'auto' ? container.toUpperCase() : 'Audio')
+  if (audioOnly) parts.push(container !== 'auto' ? container.toUpperCase() : t('downloader.state.audio'))
   else if (info.height) parts.push(`${info.height}p`)
   const sizeStr = formatBytes(size)
   if (sizeStr) parts.push(sizeStr)
@@ -410,7 +412,7 @@ async function probeYtDlpSingle(data, cfg, yt, state, useExtCookies, audioOnly, 
   const uploader = typeof info.uploader === 'string' && info.uploader.trim() ? info.uploader.trim() : typeof info.channel === 'string' && info.channel.trim() ? info.channel.trim() : ''
   if (uploader) parts.push(uploader)
 
-  const prog = { id, text: parts.join(' · ') || 'Ready' }
+  const prog = { id, text: parts.join(' · ') || t('downloader.state.ready') }
   if (typeof info.title === 'string' && info.title.trim()) prog.title = info.title.trim()
   const thumb = pickEntryThumb(info, yt.isYt)
   if (thumb) prog.thumbnail = thumb
@@ -431,7 +433,7 @@ async function runYtDlp(data, settings, state, fallbackFrom = null) {
   const yt = inspectYouTubeUrl(url)
 
   if (yt.videoId) {
-    await report(state, { id, text: data.probe ? 'Fetching info' : 'Starting yt-dlp', thumbnail: `https://i.ytimg.com/vi/${yt.videoId}/mqdefault.jpg` })
+    await report(state, { id, text: data.probe ? t('downloader.state.info') : t('downloader.state.starting', { tool: 'yt-dlp' }), thumbnail: `https://i.ytimg.com/vi/${yt.videoId}/mqdefault.jpg` })
     if (state.cancelled) return
   }
 
@@ -491,12 +493,12 @@ async function runYtDlp(data, settings, state, fallbackFrom = null) {
   args.push(...parseExtraArgs(cfg.extraArgs))
   args.push(targetUrl)
 
-  await curio.download.progress({ id, text: fallbackFrom ? 'Trying yt-dlp' : 'Starting yt-dlp' })
+  await curio.download.progress({ id, text: t(fallbackFrom ? 'downloader.state.trying' : 'downloader.state.starting', { tool: 'yt-dlp' }) })
   if (state.cancelled) return
 
   const run = await curio.process.run({ tool: 'yt-dlp', args, wait: false, timeout: RUN_SECONDS, title: targetUrl, ...(useExtCookies ? { download: id } : {}) })
   state.job = run.job
-  const check = await curio.download.progress({ id, job: run.job, text: 'Fetching info' })
+  const check = await curio.download.progress({ id, job: run.job, text: t('downloader.state.info') })
   if (state.cancelled || check?.cancelled) {
     curio.job.cancel({ job: run.job }).catch(() => {})
     return
@@ -607,16 +609,16 @@ async function runYtDlp(data, settings, state, fallbackFrom = null) {
     const useOriginal = fallbackFrom && /No video formats found|Unsupported URL/i.test(`${combinedRaw}\n${log}`)
     const err = useOriginal
       ? fallbackFrom.error
-      : describeError(combinedRaw || 'yt-dlp failed', log, useExtCookies ? '' : cookieBrowserOf(cfg), useExtCookies)
+      : describeError(combinedRaw || t('downloader.error.toolFailed', { tool: 'yt-dlp' }), log, useExtCookies ? '' : cookieBrowserOf(cfg), useExtCookies)
     await curio.download.finish({ id, error: err, log })
     return
   }
   if (!seenFiles.size) {
-    await curio.download.finish({ id, error: fallbackFrom?.error || 'yt-dlp finished without producing any files', log })
+    await curio.download.finish({ id, error: fallbackFrom?.error || t('downloader.error.noFiles', { tool: 'yt-dlp' }), log })
     return
   }
   if (!imported) {
-    await curio.download.finish({ id, error: 'Could not import downloaded files', log })
+    await curio.download.finish({ id, error: t('downloader.error.noImport'), log })
     return
   }
   await finishWith(id, finished, imported, seenFiles.size, log, useExtCookies ? '' : cookieBrowserOf(cfg), useExtCookies)
@@ -640,7 +642,7 @@ async function runGalleryDl(data, settings, state) {
         return
       }
     }
-    await curio.download.progress({ id, text: 'Ready to scan gallery' }).catch(() => {})
+    await curio.download.progress({ id, text: t('downloader.state.readyToScan') }).catch(() => {})
     await curio.download.finish({ id, ready: true })
     return
   }
@@ -656,12 +658,12 @@ async function runGalleryDl(data, settings, state) {
   args.push(...parseExtraArgs(cfg.extraArgs))
   args.push(url)
 
-  await curio.download.progress({ id, text: 'Starting gallery-dl' })
+  await curio.download.progress({ id, text: t('downloader.state.starting', { tool: 'gallery-dl' }) })
   if (state.cancelled) return
 
   const run = await curio.process.run({ tool: 'gallery-dl', args, wait: false, timeout: RUN_SECONDS, title: url, ...(useExtCookies ? { download: id } : {}) })
   state.job = run.job
-  const check = await curio.download.progress({ id, job: run.job, text: 'Scanning gallery' })
+  const check = await curio.download.progress({ id, job: run.job, text: t('downloader.state.scanning') })
   if (state.cancelled || check?.cancelled) {
     curio.job.cancel({ job: run.job }).catch(() => {})
     return
@@ -708,7 +710,7 @@ async function runGalleryDl(data, settings, state) {
       const now = Date.now()
       if (now - lastProgressAt >= 200 || seenFiles.size === 1) {
         lastProgressAt = now
-        report(state, { id, done: seenFiles.size, text: `${seenFiles.size} downloaded` })
+        report(state, { id, done: seenFiles.size, text: t('downloader.state.downloaded', { count: seenFiles.size.toLocaleString() }) })
       }
     }
   }
@@ -743,7 +745,7 @@ async function runGalleryDl(data, settings, state) {
   }
 
   if (!seenFiles.size) {
-    const gdlErr = describeError(finished.error || 'gallery-dl finished without producing any files', log, useExtCookies ? '' : cookieBrowserOf(cfg), useExtCookies)
+    const gdlErr = describeError(finished.error || t('downloader.error.noFiles', { tool: 'gallery-dl' }), log, useExtCookies ? '' : cookieBrowserOf(cfg), useExtCookies)
     // Social posts on Reddit/X/Bluesky/Instagram often contain videos where yt-dlp succeeds even when gallery-dl is blocked or skips them.
     if (mixedVideoHost && (await findToolPath('yt-dlp'))) {
       await runYtDlp(data, settings, state, { error: gdlErr, log })
@@ -753,7 +755,7 @@ async function runGalleryDl(data, settings, state) {
     return
   }
   if (!imported) {
-    await curio.download.finish({ id, error: 'Could not import downloaded files', log })
+    await curio.download.finish({ id, error: t('downloader.error.noImport'), log })
     return
   }
   await finishWith(id, finished, imported, seenFiles.size, log, useExtCookies ? '' : cookieBrowserOf(cfg), useExtCookies)
@@ -765,6 +767,7 @@ curio.on('plugin.download', async ({ data }) => {
   const state = { job: null, cancelled: false }
   active.set(id, state)
   try {
+    await ready
     const settings = (await curio.plugin.settings.get().catch(() => ({}))) || {}
     if (handler === 'gallery-dl') await runGalleryDl(data, settings, state)
     else await runYtDlp(data, settings, state)

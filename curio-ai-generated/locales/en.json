@@ -90,6 +90,46 @@
     "sorts": {
       "steps": "Steps",
       "cfg": "CFG"
+    },
+    "downloaders": {
+      "civitai": {
+        "title": "CivitAI",
+        "options": {
+          "apiKey": {
+            "label": "API key",
+            "placeholder": "Optional (gated models)"
+          },
+          "modelFormat": {
+            "label": "Model format",
+            "options": {
+              "SafeTensor": "SafeTensor",
+              "GGUF": "GGUF",
+              "PickleTensor": "PickleTensor",
+              "Any": "Any"
+            }
+          },
+          "modelPrecision": {
+            "label": "Precision",
+            "options": {
+              "any": "Any",
+              "fp32": "FP32",
+              "bf32": "BF32",
+              "fp16": "FP16",
+              "bf16": "BF16",
+              "fp8": "FP8",
+              "int8": "INT8",
+              "nf4": "NF4",
+              "int4": "INT4"
+            }
+          },
+          "savePreview": {
+            "label": "Save model preview image as cover"
+          },
+          "saveMetadata": {
+            "label": "Save LoRA Manager metadata (.metadata.json)"
+          }
+        }
+      }
     }
   }
 }

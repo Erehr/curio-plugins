@@ -1,0 +1,149 @@
+{
+  "downloader": {
+    "state": {
+      "playlist": "Fetching playlist",
+      "info": "Fetching info",
+      "starting": "Starting {tool}",
+      "trying": "Trying {tool}",
+      "scanning": "Scanning gallery",
+      "readyToScan": "Ready to scan gallery",
+      "ready": "Ready",
+      "audio": "Audio",
+      "downloaded": "{count} downloaded"
+    },
+    "error": {
+      "failed": "Download failed",
+      "toolFailed": "{tool} failed",
+      "noInfo": "Could not fetch video info",
+      "noFiles": "{tool} finished without producing any files",
+      "noImport": "Could not import downloaded files",
+      "browserCookies": "Could not read {browser} cookies on Windows (Chromium locks and App-Bound-encrypts its cookie database). Switch Browser cookies to \"From extension\" and send via Send to Curio, or use Firefox.",
+      "redditCookies": "Reddit rejected the cookies for this post. Make sure you are logged into Reddit and cookies are enabled in Send to Curio.",
+      "redditLogin": "Reddit requires login for this post. Send it via Send to Curio with cookies enabled (uncheck \"Save as link\"), or use Firefox cookies.",
+      "stopped": "1 file added, then it stopped: {reason} | {count} files added, then it stopped: {reason}",
+      "partly": "1 file added, {failed} could not be imported | {count} files added, {failed} could not be imported"
+    }
+  },
+  "manifest": {
+    "name": "Downloader",
+    "description": "Downloads videos, audio and image galleries directly into Curio using yt-dlp and gallery-dl.",
+    "downloaders": {
+      "yt-dlp": {
+        "title": "Video & Audio",
+        "options": {
+          "resolution": {
+            "label": "Quality",
+            "options": {
+              "best": "Best available",
+              "2160": "Up to 4K (2160p)",
+              "1440": "Up to 1440p",
+              "1080": "Up to 1080p",
+              "720": "Up to 720p",
+              "480": "Up to 480p",
+              "audio": "Audio only"
+            }
+          },
+          "container": {
+            "label": "Format",
+            "options": {
+              "auto": "Auto",
+              "mp4": "MP4",
+              "mkv": "MKV",
+              "webm": "WebM",
+              "mp3": "MP3 (audio)",
+              "m4a": "M4A (audio)",
+              "opus": "Opus (audio)"
+            }
+          },
+          "codec": {
+            "label": "Video codec",
+            "options": {
+              "auto": "Auto (best available)",
+              "vp9": "Prefer VP9 (avoid AV1)",
+              "h264": "Prefer H.264 (most compatible)",
+              "av01": "Prefer AV1 (smallest)"
+            }
+          },
+          "subtitles": {
+            "label": "Subtitles",
+            "options": {
+              "none": "None",
+              "embed": "Embed English",
+              "sidecar": "Download English sidecar"
+            }
+          },
+          "limitRate": {
+            "label": "Speed limit",
+            "options": {
+              "unlimited": "Unlimited",
+              "500K": "500 KB/s",
+              "1M": "1 MB/s",
+              "2M": "2 MB/s",
+              "5M": "5 MB/s",
+              "10M": "10 MB/s"
+            }
+          },
+          "cookiesBrowser": {
+            "label": "Browser cookies",
+            "warn_text": "Windows locks and App-Bound-encrypts Chromium cookies; use From extension (Send to Curio) or Firefox instead.",
+            "options": {
+              "extension": "From extension",
+              "chrome": "Chrome",
+              "edge": "Edge",
+              "firefox": "Firefox",
+              "brave": "Brave",
+              "vivaldi": "Vivaldi",
+              "opera": "Opera",
+              "safari": "Safari"
+            }
+          },
+          "extraArgs": {
+            "label": "Extra flags"
+          }
+        }
+      },
+      "gallery-dl": {
+        "title": "Galleries & Social",
+        "options": {
+          "sleepRequest": {
+            "label": "Request delay",
+            "options": {
+              "default": "Default",
+              "1": "1 second",
+              "2": "2 seconds",
+              "5": "5 seconds"
+            }
+          },
+          "limitRate": {
+            "label": "Speed limit",
+            "options": {
+              "unlimited": "Unlimited",
+              "500K": "500 KB/s",
+              "1M": "1 MB/s",
+              "2M": "2 MB/s",
+              "5M": "5 MB/s",
+              "10M": "10 MB/s"
+            }
+          },
+          "cookiesBrowser": {
+            "label": "Browser cookies",
+            "warn_text": "Windows locks and App-Bound-encrypts Chromium cookies; use From extension (Send to Curio) or Firefox instead.",
+            "options": {
+              "extension": "From extension",
+              "chrome": "Chrome",
+              "edge": "Edge",
+              "firefox": "Firefox",
+              "brave": "Brave",
+              "vivaldi": "Vivaldi",
+              "opera": "Opera",
+              "safari": "Safari"
+            }
+          },
+          "extraArgs": {
+            "label": "Extra flags"
+          }
+        }
+      }
+    }
+  }
+}
