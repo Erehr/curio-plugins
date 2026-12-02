@@ -119,6 +119,11 @@ function cookieBrowserOf(cfg) {
   return !v || v === 'extension' ? '' : v
 }
 
+/** yt-dlp's settings when it stands in for gallery-dl, with the cookies chosen for galleries. */
+function galleryYtDlp(settings) {
+  return { ...settings?.ytdlp, cookiesBrowser: settings?.gallerydl?.cookiesBrowser }
+}
+
 function rateLimitOf(cfg) {
   const v = String(cfg?.limitRate || '').trim()
   return !v || v === 'unlimited' ? '' : v
@@ -147,6 +152,15 @@ function subtitleCompanions(folder, subs) {
   const files = (Array.isArray(subs) ? subs : []).filter((s) => typeof s === 'string').map((s) => ({ path: resolvePath(folder, s), m: s.match(/\.([A-Za-z0-9-]+)\.(vtt|srt)$/i) })).filter((f) => f.path && f.m)
   const first = files.find((f) => f.m[1].toLowerCase() === 'en') || files[0]
   return files.map((f) => ({ path: f.path, role: 'subtitles', suffix: f === first ? `.${f.m[2].toLowerCase()}` : `.${f.m[1]}.${f.m[2].toLowerCase()}` }))
+}
+
+/** Reports progress; a download cancelled meanwhile stops its program. */
+function report(state, payload) {
+  return curio.download.progress(payload).then((res) => {
+    if (!res?.cancelled || state.cancelled) return
+    state.cancelled = true
+    if (state.job) curio.job.cancel({ job: state.job }).catch(() => {})
+  }).catch(() => {})
 }
 
 /** Ends a download that added files: failed with its log when the program stopped early or a file could not be imported, so a part is never taken for the whole. */
@@ -263,23 +277,22 @@ async function tryExpandPlaylist(data, cfg, yt, state, useExtCookies) {
     return true
   }
 
+  const isEntry = (line) => line.trim().startsWith('CURIO_ENTRY:')
+  const heard = []
+  const finished = await waitForJob(run.job, (pipe, line) => {
+    if (pipe === 'stdout' && isEntry(line)) heard.push(line)
+  })
+  if (state.cancelled || finished.state === 'cancelled') return true
+  // the first lines may come before anyone listens, and the result keeps only the last lines of a long list
+  const kept = String(finished.result?.stdout || '').split(/\r?\n/).filter(isEntry)
   const rawEntries = []
-  const parseLine = (line) => {
-    const trimmed = line.trim()
-    if (!trimmed.startsWith('CURIO_ENTRY:')) return
+  for (const line of kept.length >= heard.length ? kept : heard) {
     try {
-      const obj = JSON.parse(trimmed.slice('CURIO_ENTRY:'.length))
+      const obj = JSON.parse(line.trim().slice('CURIO_ENTRY:'.length))
       if (obj && typeof obj === 'object') rawEntries.push(obj)
     } catch {
       /* ignore malformed entry */
     }
-  }
-  const finished = await waitForJob(run.job, (pipe, line) => {
-    if (pipe === 'stdout') parseLine(line)
-  })
-  if (state.cancelled || finished.state === 'cancelled') return true
-  if (!rawEntries.length && finished.result?.stdout) {
-    for (const line of String(finished.result.stdout).split(/\r?\n/)) parseLine(line)
   }
   if (rawEntries.length <= 1) return false
 
@@ -409,7 +422,7 @@ async function probeYtDlpSingle(data, cfg, yt, state, useExtCookies, audioOnly, 
 
 async function runYtDlp(data, settings, state, fallbackFrom = null) {
   const { id, url } = data
-  const cfg = settings?.ytdlp || {}
+  const cfg = fallbackFrom ? galleryYtDlp(settings) : settings?.ytdlp || {}
   const resolution = cfg.resolution || 'best'
   const container = cfg.container || 'auto'
   const subtitles = cfg.subtitles || 'none'
@@ -418,7 +431,8 @@ async function runYtDlp(data, settings, state, fallbackFrom = null) {
   const yt = inspectYouTubeUrl(url)
 
   if (yt.videoId) {
-    await curio.download.progress({ id, text: data.probe ? 'Fetching info' : 'Starting yt-dlp', thumbnail: `https://i.ytimg.com/vi/${yt.videoId}/mqdefault.jpg` }).catch(() => {})
+    await report(state, { id, text: data.probe ? 'Fetching info' : 'Starting yt-dlp', thumbnail: `https://i.ytimg.com/vi/${yt.videoId}/mqdefault.jpg` })
+    if (state.cancelled) return
   }
 
   if (!fallbackFrom && (await tryExpandPlaylist(data, cfg, yt, state, useExtCookies))) return
@@ -517,7 +531,7 @@ async function runYtDlp(data, settings, state, fallbackFrom = null) {
         const payload = { id }
         if (typeof m?.title === 'string' && m.title.trim()) payload.title = m.title.trim()
         if (typeof m?.thumbnail === 'string' && /^https?:\/\//i.test(m.thumbnail)) payload.thumbnail = m.thumbnail
-        if (payload.title || payload.thumbnail) curio.download.progress(payload).catch(() => {})
+        if (payload.title || payload.thumbnail) report(state, payload)
       } catch {
         /* ignore malformed metadata */
       }
@@ -541,7 +555,7 @@ async function runYtDlp(data, settings, state, fallbackFrom = null) {
         if (text) payload.text = text
         if (title) payload.title = title
         if (done != null || total != null || text || title) {
-          curio.download.progress(payload).catch(() => {})
+          report(state, payload)
         }
       } catch {
         /* ignore malformed progress */
@@ -617,7 +631,7 @@ async function runGalleryDl(data, settings, state) {
   if (data.probe) {
     // Reddit posts frequently host v.redd.it videos; probe with yt-dlp first so Fetch shows the real title, cover and size.
     if (isRedditPost(url) && (await findToolPath('yt-dlp'))) {
-      const ytCfg = settings?.ytdlp || {}
+      const ytCfg = galleryYtDlp(settings)
       const audioOnly = (ytCfg.resolution || 'best') === 'audio' || ['mp3', 'm4a', 'opus'].includes(ytCfg.container || 'auto')
       const res = await probeYtDlpSingle(data, ytCfg, inspectYouTubeUrl(url), state, useExtCookies, audioOnly, url, true)
       if (state.cancelled || res.ok) return
@@ -694,7 +708,7 @@ async function runGalleryDl(data, settings, state) {
       const now = Date.now()
       if (now - lastProgressAt >= 200 || seenFiles.size === 1) {
         lastProgressAt = now
-        curio.download.progress({ id, done: seenFiles.size, text: `${seenFiles.size} downloaded` }).catch(() => {})
+        report(state, { id, done: seenFiles.size, text: `${seenFiles.size} downloaded` })
       }
     }
   }

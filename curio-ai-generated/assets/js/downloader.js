@@ -122,19 +122,40 @@ async function downloadImage(data, parsed, cfg) {
   await curio.download.finish({ id })
 }
 
+// what one download can be expanded into, and the pages of 100 that make it
+const POST_MOST = 500
+
+async function postImages(id, parsed, cfg, useCookies) {
+  const all = new Map()
+  let cursor = null
+  do {
+    const url = `${parsed.origin}/api/v1/images?postId=${parsed.id}&browsingLevel=31&nsfw=X&limit=100${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`
+    const list = await apiJson(id, url, cfg, useCookies)
+    const before = all.size
+    for (const x of Array.isArray(list?.items) ? list.items : []) if (x?.id && x?.url) all.set(x.id, x)
+    cursor = all.size > before ? list?.metadata?.nextCursor ?? null : null
+  } while (cursor && all.size < POST_MOST && !cancelledIds.has(id))
+  return [...all.values()].slice(0, POST_MOST)
+}
+
 async function downloadPost(data, parsed, cfg) {
   const { id } = data
   const useCookies = !!data.hasCookies
   await curio.download.progress({ id, text: 'Fetching post images' })
   if (cancelledIds.has(id)) return
 
-  const list = await apiJson(id, `${parsed.origin}/api/v1/images?postId=${parsed.id}&browsingLevel=31&nsfw=X&limit=100`, cfg, useCookies)
-  const all = Array.isArray(list?.items) ? list.items.filter((x) => x?.id && x?.url) : []
+  const all = await postImages(id, parsed, cfg, useCookies)
+  if (cancelledIds.has(id)) return
   const sfw = !isMatureOrigin(parsed.origin) ? all.filter((x) => imageNsfwLevel(x) <= 2) : all
   const items = sfw.length ? sfw : all
   if (!items.length) throw new Error('Civitai post has no downloadable images')
 
-  if (items.length === 1 || data.expanded) {
+  const left = all.length - items.length
+  if (left) {
+    const said = left === 1 ? '1 mature image of this post was left out. Use its civitai.red address to download it.' : `${left} mature images of this post were left out. Use its civitai.red address to download them.`
+    curio.ui.notify({ text: said }).catch(() => {})
+  }
+  if (items.length === 1) {
     return downloadImage(data, { kind: 'image', origin: parsed.origin, host: parsed.host, id: Number(items[0].id) }, cfg)
   }
 
