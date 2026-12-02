@@ -482,7 +482,7 @@ async function runYtDlp(data, settings, state, fallbackFrom = null) {
   if (yt.isAutoMix || data.expanded) args.push('--no-playlist')
 
   if (subtitles === 'embed') args.push('--write-subs', '--sub-langs', 'en.*,en', '--embed-subs')
-  else if (subtitles === 'sidecar') args.push('--write-subs', '--sub-langs', 'en.*,en')
+  else if (subtitles === 'sidecar') args.push('--write-subs', '--sub-langs', 'en.*,en', '--sub-format', 'vtt/srt/best')
 
   const limitRate = rateLimitOf(cfg)
   if (limitRate) args.push('--limit-rate', limitRate)
