@@ -32,7 +32,7 @@ Each top-level directory in this repository is a standalone plugin for [**Curio*
 |---|---|---|---|
 | **Reader** | [`curio-reader`](curio-reader/) | `epub`, `pdf`, `mobi`, `azw3`, `azw`, `prc`, `fb2`, `fbz`, `cbz`, `cb7` | Full book, PDF & comic viewer, layouts & RTL spreads, bookmarks, reading progress, 14 indexed fields, Book/Series/Genres Inspector widgets. |
 | **3D Models** | [`curio-models`](curio-models/) | `stl`, `3mf`, `obj` (`+ .mtl`), `gltf` (`+ .bin`), `glb`, `ply` | Interactive Three.js viewer & thumbnail renderer, orbit/grid/wireframe/texture controls, triangle/size/unit fields, grouped `Model size (mm)` filter. |
-| **AI Generation** | [`curio-ai-generated`](curio-ai-generated/) | Images (`png`, `jpg`, `webp`, `heic`, `avif`, RAW…) & models (`safetensors`, `sft`, `ckpt`, `gguf`) | Extracts A1111/Forge, ComfyUI & NovelAI prompts/LoRAs, groups model previews & Civitai sidecars, reverse-searches matching images from a model file. |
+| **AI Generation** | [`curio-ai-generated`](curio-ai-generated/) | Images (`png`, `jpg`, `webp`, `heic`, `avif`, RAW…) & models (`safetensors`, `sft`, `ckpt`, `gguf`) | Extracts A1111/Forge, ComfyUI & NovelAI prompts/LoRAs, groups model previews & Civitai sidecars, downloads images, posts & models from Civitai, and reverse-searches matching images from a model file. |
 | **Downloader** | [`curio-downloader`](curio-downloader/) | Video, audio & image galleries (`yt-dlp`, `gallery-dl`) | Integrates `yt-dlp` and `gallery-dl` into Curio's **Downloads** window with live progress, per-downloader toggles and embedded quality/format settings. |
 
 ### Reader (`curio-reader`)
@@ -48,12 +48,13 @@ Each top-level directory in this repository is a standalone plugin for [**Curio*
 ### AI Generation (`curio-ai-generated`)
 - **Prompt & parameter extraction**: Reads generation parameters embedded by Stable Diffusion WebUI (A1111, Forge), ComfyUI, and NovelAI into `prompt`, `negative_prompt`, `model`, `model_hash`, `vae`, paired `lora` + `lora_strength`, `sampler`, `scheduler`, `steps`, `cfg`, `seed`, `denoise`, `clip_skip`, and `software`.
 - **Model weight management**: Recognizes `.safetensors`, `.sft`, `.ckpt`, and `.gguf` files, groups sibling preview images (as cover) and Civitai JSON metadata sidecars, and indexes `model_type`, `base_model`, `model_version`, `creator`, and `trigger_words`.
+- **Civitai downloader**: Downloads Civitai images, posts and model/LoRA files (with format/precision selection, cover preview and `.metadata.json` companions) directly through Curio's **Downloads** window.
 - **Cross-lookup**: Opening a checkpoint or LoRA file jumps straight to all images in your library generated with that model (`open.show_with`).
 
 ### Downloader (`curio-downloader`)
 - **Queue integration**: Registers `yt-dlp` (YouTube, Vimeo, Twitch, TikTok, SoundCloud, Bandcamp and more) and `gallery-dl` (Pixiv, X/Twitter, Instagram, ArtStation, DeviantArt, Danbooru, Bluesky, Reddit and more) directly inside Curio's **Downloads** window.
 - **Cross-platform, no binaries bundled**: Pure HTML and JavaScript invoking your installed `yt-dlp`, `gallery-dl` and optional `ffmpeg` from **Settings › Plugins › Tools**.
-- **Embedded controls**: Quality, format, playlist, subtitle, file limit, browser-cookie and extra-flag controls live directly inside the **Downloads** sidebar. See [`curio-downloader/README.md`](curio-downloader/README.md).
+- **Embedded controls**: Quality, format, video codec, subtitles, speed limit, request delay, browser cookies and extra-flag controls live directly inside the **Downloads** window. See [`curio-downloader/README.md`](curio-downloader/README.md).
 
 ---
 
@@ -66,7 +67,7 @@ You can install individual plugins directly from a cloned checkout or downloaded
 3. Curio registers the folder, enables the plugin for the active library, and grants its declared permissions.
 4. For existing libraries, expand the plugin row in **Settings › Plugins** and click **Read missing** to extract metadata and generate thumbnails for files already in the library.
 
-Alternatively, copy any plugin directory (`curio-reader/`, `curio-models/`, `curio-ai-generated/`) into:
+Alternatively, copy any plugin directory (`curio-reader/`, `curio-models/`, `curio-ai-generated/`, `curio-downloader/`) into:
 - **App plugins folder** (available to all libraries): `%APPDATA%\Curio\plugins` (Windows) or `~/.local/share/Curio/plugins` (Linux).
 - **Library plugins folder** (travels with a library): `<Library>.curio/plugins/`.
 
@@ -80,8 +81,8 @@ Every plugin runs inside Curio's sandboxed `plugin://` runtime with only the per
 |---|---|---|
 | `curio-reader` | `metadata.read`, `metadata.write`, `files.read`, `files.write`, `ui` | None |
 | `curio-models` | `metadata.read`, `metadata.write`, `files.read`, `ui` | None |
-| `curio-ai-generated` | `files.read` | None |
-| `curio-downloader` | `library.read`, `files.write`, `metadata.write`, `exec` | Runs system `yt-dlp` / `gallery-dl` |
+| `curio-ai-generated` | `library.read`, `files.read`, `files.write`, `metadata.write`, `network`, `cookies`, `ui` | `civitai.com`, `civitai.red`, `civitai.green` |
+| `curio-downloader` | `library.read`, `files.write`, `metadata.write`, `exec`, `cookies` | Runs system `yt-dlp` / `gallery-dl` |
 
 You can review or restrict any permission per library by expanding the plugin row in **Settings › Plugins**.
 
@@ -89,7 +90,7 @@ You can review or restrict any permission per library by expanding the plugin ro
 
 ## Building Plugins
 
-These three plugins also serve as real-world references for Curio's plugin platform — custom viewers, toolbar controls (`viewer_tools` / `viewer_keys`), page thumbnailers, page extractors, companion file grouping, paired custom fields, and Inspector widgets. See Curio's [Plugins documentation](https://erehr.github.io/curio/plugins/) for the complete manifest, hooks, and plugin page reference.
+These four plugins also serve as real-world references for Curio's plugin platform — custom viewers, toolbar controls (`viewer_tools` / `viewer_keys`), page thumbnailers, page extractors, companion file grouping, paired custom fields, downloaders, and Inspector widgets. See Curio's [Plugins documentation](https://erehr.github.io/curio/plugins/) for the complete manifest, hooks, and plugin page reference.
 
 ## Related Repositories
 
