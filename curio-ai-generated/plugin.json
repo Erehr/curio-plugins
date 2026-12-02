@@ -83,6 +83,7 @@
     { "key": "denoise", "label": "Denoise", "type": "float" },
     { "key": "clip_skip", "label": "Clip skip", "type": "integer" },
     { "key": "software", "label": "Generation software", "type": "text" },
+    { "key": "model_name", "label": "Model name", "type": "text", "description": "Civitai model name" },
     { "key": "model_type", "label": "Model type", "type": "text", "description": "Checkpoint, LoRA and the like" },
     { "key": "base_model", "label": "Base model", "type": "text", "description": "Architecture, such as SDXL" },
     { "key": "model_version", "label": "Version", "type": "text", "description": "Civitai version name" },
@@ -94,10 +95,10 @@
       "exts": ["png", "jpg", "jpeg", "jfif", "tif", "tiff", "webp", "heic", "heif", "avif", "dng", "nef", "cr2", "arw"],
       "page": "extract.html",
       "fields": ["prompt", "negative_prompt", "model", "model_hash", "vae", "lora", "lora_strength", "sampler", "scheduler", "steps", "cfg", "seed", "denoise", "clip_skip", "software"] },
-    { "id": "models", "version": 2,
+    { "id": "models", "version": 3,
       "exts": ["safetensors", "sft", "ckpt", "gguf"],
       "page": "extract.html",
-      "fields": ["model_type", "base_model", "model_version", "creator", "trigger_words"] }
+      "fields": ["model_name", "model_type", "base_model", "model_version", "creator", "trigger_words"] }
   ],
   "formats": [
     { "exts": ["safetensors", "sft", "ckpt", "gguf"], "kind": "other", "type": "Models",
@@ -109,7 +110,7 @@
   ],
   "widgets": [
     { "id": "ai.generation", "title": "AI generation", "icon": "sparkles", "fields": ["prompt", "negative_prompt", "model", "lora", "lora_strength", "sampler", "scheduler", "steps", "cfg", "seed", "denoise", "vae", "software"], "kinds": ["image", "video"] },
-    { "id": "ai.model", "title": "AI model", "icon": "box-model-2", "fields": ["model_type", "base_model", "model_version", "creator", "trigger_words"], "exts": ["safetensors", "sft", "ckpt", "gguf"] }
+    { "id": "ai.model", "title": "AI model", "icon": "box-model-2", "fields": ["model_name", "model_type", "base_model", "model_version", "creator", "trigger_words"], "exts": ["safetensors", "sft", "ckpt", "gguf"] }
   ],
   "filters": [
     { "id": "ai.any", "label": "AI-generated", "query": "software IS NOT EMPTY" },

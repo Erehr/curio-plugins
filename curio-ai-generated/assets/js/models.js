@@ -97,7 +97,7 @@ export async function readModel(data) {
     const c = s.civitai && typeof s.civitai === 'object' && !Array.isArray(s.civitai) ? s.civitai : null
     const at = (p) => (c ? pointer(c, p) : undefined)
     const type = text(at('/model/type')) ?? text(s.sub_type)
-    put('__title', text(s.model_name))
+    put('model_name', text(s.model_name))
     put('model_type', type && typeName(type))
     put('base_model', text(s.base_model) ?? text(at('/baseModel')))
     put('model_version', text(at('/name')))
@@ -110,7 +110,7 @@ export async function readModel(data) {
   const i = await json('.civitai.info')
   if (i && typeof i === 'object') {
     const type = text(pointer(i, '/model/type'))
-    put('__title', text(pointer(i, '/model/name')))
+    put('model_name', text(pointer(i, '/model/name')))
     put('model_type', type && typeName(type))
     put('base_model', text(i.baseModel))
     put('model_version', text(i.name))
