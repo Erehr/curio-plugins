@@ -142,6 +142,13 @@ function describeError(rawError, log, cookiesBrowser, useExtCookies) {
   return rawError || 'Download failed'
 }
 
+/** Subtitle files as companions of their video: plain English under the video's own name, where Curio's player looks, the others with their language. */
+function subtitleCompanions(folder, subs) {
+  const files = (Array.isArray(subs) ? subs : []).filter((s) => typeof s === 'string').map((s) => ({ path: resolvePath(folder, s), m: s.match(/\.([A-Za-z0-9-]+)\.(vtt|srt)$/i) })).filter((f) => f.path && f.m)
+  const first = files.find((f) => f.m[1].toLowerCase() === 'en') || files[0]
+  return files.map((f) => ({ path: f.path, role: 'subtitles', suffix: f === first ? `.${f.m[2].toLowerCase()}` : `.${f.m[1]}.${f.m[2].toLowerCase()}` }))
+}
+
 /** Ends a download that added files: failed with its log when the program stopped early or a file could not be imported, so a part is never taken for the whole. */
 async function finishWith(id, finished, imported, seen, log, cookiesBrowser, useExtCookies) {
   const added = imported === 1 ? '1 file added' : `${imported} files added`
@@ -430,7 +437,7 @@ async function runYtDlp(data, settings, state, fallbackFrom = null) {
     '-o', '%(title).180B [%(id)s].%(ext)s',
     '--progress-template', 'download:CURIO_PROG:{"done":%(progress.downloaded_bytes|null)j,"total":%(progress.total_bytes|null)j,"est":%(progress.total_bytes_estimate|null)j,"speed":%(progress._speed_str|null)j,"title":%(info.title|null)j}',
     '--print', 'before_dl:CURIO_META:{"title":%(title|null)j,"thumbnail":%(thumbnail|null)j}',
-    '--print', 'after_move:CURIO_FILE:{"path":%(filepath|null)j,"title":%(title|null)j,"url":%(webpage_url|null)j}',
+    '--print', 'after_move:CURIO_FILE:{"path":%(filepath|null)j,"title":%(title|null)j,"url":%(webpage_url|null)j,"subs":%(requested_subtitles.:.filepath|null)j}',
   ]
 
   const ffmpegPath = await findToolPath('ffmpeg')
@@ -492,7 +499,7 @@ async function runYtDlp(data, settings, state, fallbackFrom = null) {
     importChain = importChain.then(async () => {
       if (state.cancelled) return
       try {
-        const res = await curio.download.file({ id, path: entry.path, name: entry.name || undefined, url: entry.url || targetUrl })
+        const res = await curio.download.file({ id, path: entry.path, name: entry.name || undefined, url: entry.url || targetUrl, ...(entry.companions?.length ? { companions: entry.companions } : {}) })
         if (res?.ids?.length || res?.duplicates?.length) imported++
         for (const err of res?.errors || []) log = appendLog(log, String(err))
       } catch (e) {
@@ -549,7 +556,7 @@ async function runYtDlp(data, settings, state, fallbackFrom = null) {
         seenFiles.add(fullPath)
         const name = typeof f?.title === 'string' && f.title.trim() ? f.title.trim() : null
         const sourceUrl = typeof f?.url === 'string' && f.url.trim() ? f.url.trim() : targetUrl
-        enqueueImport({ path: fullPath, name, url: sourceUrl })
+        enqueueImport({ path: fullPath, name, url: sourceUrl, companions: subtitles === 'sidecar' ? subtitleCompanions(run.folder, f?.subs) : [] })
       } catch {
         /* ignore malformed line */
       }
