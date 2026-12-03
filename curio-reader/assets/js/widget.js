@@ -1,4 +1,4 @@
-// The Book widget: the selected book's or comic's reading status to set, how far it has been read with text buttons to read on or start over, then what its file says of it as the rows of Properties (authors, series, length, date, publisher, language, ISBN, identifiers as links). Its name, cover, description and genres are Curio's own widgets'.
+// The Book widget: the selected book's or comic's reading status to set, how far it has been read with text buttons to read on or start over, then what its file says of it as the rows of Properties (title, authors, series, length, date, publisher, language, ISBN, identifiers as links). Its file name, cover, description and genres are Curio's own widgets'.
 import { language as shownLanguage, onLanguage, ready, t } from './text.js'
 
 const curio = Curio.connect()
@@ -100,7 +100,7 @@ async function show(id) {
   $('continue').textContent = state === 'finished' ? t('reader.book.readAgain') : progress > 0 ? t('reader.book.resume') : t('reader.book.read')
   $('reset').hidden = !(progress > 0 || kept.page > 0 || kept.cfi)
   const series = f.series ? `${f.series}${f.series_index != null ? ` #${Number(f.series_index)}` : ''}` : ''
-  const rows = [{ label: t('reader.book.author'), value: f.author }, { label: t('reader.book.series'), value: series }, { label: t('reader.book.pages'), value: number(f.pages), mono: true }, { label: t('reader.book.words'), value: number(f.words), mono: true }, { label: t('reader.book.published'), value: day(f.published), mono: true }, { label: t('reader.book.publisher'), value: f.publisher }, { label: t('reader.book.language'), value: language(f.language) }]
+  const rows = [{ label: t('reader.book.title'), value: f.title }, { label: t('reader.book.author'), value: f.author }, { label: t('reader.book.series'), value: series }, { label: t('reader.book.pages'), value: number(f.pages), mono: true }, { label: t('reader.book.words'), value: number(f.words), mono: true }, { label: t('reader.book.published'), value: day(f.published), mono: true }, { label: t('reader.book.publisher'), value: f.publisher }, { label: t('reader.book.language'), value: language(f.language) }]
   // the ISBN to WorldCat, as calibre links it, then the rest of the identifiers
   if (f.isbn) rows.push({ label: 'ISBN', value: f.isbn, href: `https://www.worldcat.org/isbn/${encodeURIComponent(f.isbn)}`, mono: true })
   for (const [scheme, value] of identifiers(f.identifiers)) if (scheme !== 'isbn') rows.push({ ...rowOf(scheme, value), mono: true })
