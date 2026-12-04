@@ -58,7 +58,8 @@ html, body { height: 100%; margin: 0; overflow: hidden; background: transparent;
 /* the side strip at the reading edge, pushing the pages aside */
 body.side-open #main { left: var(--side-w, 18.18rem); }
 body.side-open.side-right #main { left: 0; right: var(--side-w, 18.18rem); }
-#side { position: absolute; top: 0; bottom: 0; left: 0; width: var(--side-w, 18.18rem); display: flex; flex-direction: column; border-right: 1px solid var(--border); background: color-mix(in srgb, var(--panel) 60%, transparent); }
+#side { position: absolute; top: 0; bottom: 0; left: 0; width: var(--side-w, 18.18rem); display: flex; flex-direction: column; border-right: 1px solid var(--border); background: var(--panel); }
+html.fx-see-through #side { background: color-mix(in srgb, var(--panel) 60%, transparent); }
 body.side-right #side { left: auto; right: 0; border-right: 0; border-left: 1px solid var(--border); }
 #side[hidden] { display: none; }
 #side .tabs { display: flex; gap: 0.14rem; padding: calc(0.42rem * var(--g)); border-bottom: 1px solid var(--border); }
