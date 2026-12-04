@@ -9,7 +9,9 @@ import { rememberedChanges } from './remember.js'
 import * as CFI from '../vendor/foliate-js/epubcfi.js'
 import { t } from './text.js'
 
-const SAVE_MS = 1000
+const SAVE_MS = 200
+const START_TURNS = 2
+const START_FRACTION = 0.02
 const SIZE_MIN = 50
 const SIZE_MAX = 300
 const SIZE_STEP = 10
@@ -160,7 +162,7 @@ export class Books {
 
   view_() {
     const s = this.shell.settings()
-    return { flow: s.bookFlow, columns: s.bookColumns, side: s.side, ...this.shell.remembered('book'), ...this.own }
+    return { flow: s.bookFlow, columns: s.bookColumns, cover: s.cover, side: s.side, ...this.shell.remembered('book'), ...this.own }
   }
 
   /** Opens a book at its kept place; `opened` is its file as bookfile.js opened it. */
@@ -172,6 +174,11 @@ export class Books {
     this.marks = (Array.isArray(kept.bookmarks) ? kept.bookmarks : []).filter((b) => b && typeof b.cfi === 'string' && CFI.isCFI.test(b.cfi))
     this.loc = null
     this.first = null
+    this.lastCfi = null
+    this.moved = false
+    this.turns = 0
+    this.keptPlace = kept.cfi && CFI.isCFI.test(kept.cfi) ? { cfi: kept.cfi, fraction: kept.fraction } : null
+    this.started = !!(this.keptPlace || it?.fields?.read_state === 'reading')
     this.el.hidden = false
     this.file = file
     if (!this.fonts) this.curio.app.fonts().then((f) => (this.fonts = f), () => (this.fonts = []))
@@ -256,6 +263,8 @@ export class Books {
     const columns = v.flow !== 'scrolled' && (v.columns === 'two' ? hostW >= 480 : v.columns !== 'one' && width >= TWO_COLUMNS_PX) ? 2 : 1
     r.setAttribute('max-column-count', String(columns))
     r.setAttribute('max-inline-size', `${Math.floor(width / columns)}px`)
+    if (columns > 1 && v.cover) r.setAttribute('separate-covers', '')
+    else r.removeAttribute('separate-covers')
     r.setAttribute('gap', `${Math.max(GAPS[0], s.bookGap)}%`)
     for (const side of ['top', 'bottom']) r.setAttribute(`margin-${side}`, `${s.bookMargin}px`)
     for (const side of ['left', 'right']) r.setAttribute(`margin-${side}`, `${Math.round(s.bookMargin / 2)}px`)
@@ -299,6 +308,13 @@ export class Books {
     // calibre wraps cover images in <svg preserveAspectRatio="none">, which stretches them on wide viewports
     for (const svg of doc.querySelectorAll('svg[preserveAspectRatio="none"]')) {
       if (svg.querySelector('image')) svg.setAttribute('preserveAspectRatio', 'xMidYMid meet')
+    }
+    // an image-only cover page without alignment sits flush left inside its column on wide viewports
+    if (doc.body && !doc.body.textContent.trim() && doc.body.querySelectorAll('img, svg').length === 1) {
+      doc.body.style.textAlign = 'center'
+      const media = doc.body.querySelector('img, svg')
+      media.style.marginLeft = 'auto'
+      media.style.marginRight = 'auto'
     }
     doc.addEventListener('keydown', (e) => {
       if (this.key(e)) return e.preventDefault()
@@ -354,12 +370,34 @@ export class Books {
 
   relocated(d) {
     this.loc = d
-    if (this.first == null) this.first = d.location?.current ?? d.fraction
+    const key = d.cfi ?? d.location?.current ?? d.fraction
+    if (this.first == null) {
+      this.first = key
+      this.lastCfi = d.cfi || null
+    }
+    const movedNow = key !== this.first
+    if (movedNow) this.moved = true
+    if (this.moved && d.cfi && d.cfi !== this.lastCfi) this.turns++
+    if (d.cfi) this.lastCfi = d.cfi
     const s = this.shell
-    this.showPlace()
-    this.saveSoon()
+    const r = this.view?.renderer
+    const atStart = !!(r?.atStart || (d.fraction ?? 0) <= 0)
     const atEnd = d.location ? d.location.next >= d.location.total : d.fraction >= 0.995
-    s.readState.note(this.item.id, { moved: (d.location?.current ?? d.fraction) !== this.first, progress: (atEnd ? 1 : d.fraction) * 100, finished: atEnd })
+    this.showPlace()
+    if (this.moved && atStart) {
+      const wasStarted = this.started || !!this.keptPlace
+      this.started = false
+      this.turns = 0
+      this.keptPlace = null
+      s.readState.note(this.item.id, { moved: true, atStart: true, progress: 0, finished: false })
+      if (wasStarted) this.saveSoon(!this.scrolled)
+      return
+    }
+    if (!this.started && this.moved && !atStart && (atEnd || this.turns >= START_TURNS || (d.fraction || 0) >= START_FRACTION)) this.started = true
+    if (!this.started) return
+    if (d.cfi) this.keptPlace = { cfi: d.cfi, fraction: d.fraction }
+    s.readState.note(this.item.id, { moved: this.moved, atStart: false, progress: (atEnd ? 1 : d.fraction) * 100, finished: atEnd })
+    if (this.moved) this.saveSoon(!this.scrolled)
   }
 
   /** The toolbar and the side strip at the place shown. */
@@ -426,7 +464,7 @@ export class Books {
       { type: 'separator' },
       { type: 'slider', id: 'bookPageWidth', label: t('reader.tools.pageWidth'), min: 30, max: 100, step: 5, unit: '%', value: s.bookPageWidth },
       stepChoice('bookMargin', t('reader.tools.margins'), MARGINS, s.bookMargin),
-      ...(layout === 'double' ? [stepChoice('bookGap', t('reader.tools.columnGap'), GAPS, s.bookGap)] : []),
+      ...(layout === 'double' ? [stepChoice('bookGap', t('reader.tools.columnGap'), GAPS, s.bookGap), { type: 'toggle', id: 'cover', label: t('reader.tools.separateCovers'), value: !!v.cover }] : []),
       ...(layout === 'continuous' ? [] : [{ type: 'separator' }, { type: 'toggle', id: 'wheelTurns', label: t('reader.tools.wheel'), value: !!s.wheelTurns }]),
     ]
   }
@@ -438,6 +476,7 @@ export class Books {
     if (value !== undefined) {
       if (id === 'place') this.view.goToFraction(value / SLIDER_STEPS)
       else if (id === 'pageLayout') this.choose(value === 'continuous' ? { flow: 'scrolled' } : { flow: 'paginated', columns: value === 'double' ? 'auto' : 'one' })
+      else if (id === 'cover') this.choose({ cover: !!value })
       else if (id === 'bookMargin' || id === 'bookGap') this.shell.changeSettings({ [id]: Number(value) })
       else if (id === 'bookFont') this.shell.changeSettings({ bookFont: value === BOOK_FONT ? '' : value })
       else if (BOOK_SETTINGS.includes(id)) this.shell.changeSettings({ [id]: value })
@@ -719,9 +758,10 @@ export class Books {
   save(leaving = false) {
     clearTimeout(this.saving)
     if (!this.item) return
-    const value = { ...(this.loc?.cfi ? { cfi: this.loc.cfi, fraction: this.loc.fraction } : {}), ...(Object.keys(this.own).length ? { view: this.own } : {}), ...(this.marks.length ? { bookmarks: this.marks } : {}) }
-    this.shell.saved(this.item.id, value)
-    this.shell.readState.write(leaving)
+    const place = this.started && this.keptPlace ? this.keptPlace : null
+    const value = { ...(place || {}), ...(Object.keys(this.own).length ? { view: this.own } : {}), ...(this.marks.length ? { bookmarks: this.marks } : {}) }
+    if (place || Object.keys(this.own).length || this.marks.length || this.moved) this.shell.saved(this.item.id, value)
+    this.shell.readState.write(true)
   }
 
   /** Title and authors, for the page's title. */

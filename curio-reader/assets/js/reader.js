@@ -170,6 +170,7 @@ function took(s) {
 curio.on('plugin.settingsChanged', ({ data }) => took(data))
 curio.on('plugin.beforeExit', () => reading?.save(true))
 curio.on('plugin.hide', () => reading?.save(true))
+window.addEventListener('pagehide', () => reading?.save(true))
 curio.plugin.settings.get().then(took)
 // the side strip's own words once the text has come, and everything's again in another language
 ready.then(() => side.words())

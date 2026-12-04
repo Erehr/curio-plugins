@@ -97,7 +97,7 @@ async function show(id) {
   if (current !== id) return
   const page = Number.isInteger(kept.page) && f.pages ? t('reader.book.pageOf', { page: kept.page + 1, pages: f.pages }) : ''
   $('where').textContent = state === 'finished' ? t('reader.states.finished') : known || page ? [known ? `${progress}%` : '', page].filter(Boolean).join(' \u00b7 ') : ''
-  $('continue').textContent = state === 'finished' ? t('reader.book.readAgain') : progress > 0 ? t('reader.book.resume') : t('reader.book.read')
+  $('continue').textContent = state === 'finished' ? t('reader.book.readAgain') : progress > 0 || kept.page > 0 || kept.cfi ? t('reader.book.resume') : t('reader.book.read')
   $('reset').hidden = !(progress > 0 || kept.page > 0 || kept.cfi)
   const series = f.series ? `${f.series}${f.series_index != null ? ` #${Number(f.series_index)}` : ''}` : ''
   const rows = [{ label: t('reader.book.title'), value: f.title }, { label: t('reader.book.author'), value: f.author }, { label: t('reader.book.series'), value: series }, { label: t('reader.book.pages'), value: number(f.pages), mono: true }, { label: t('reader.book.words'), value: number(f.words), mono: true }, { label: t('reader.book.published'), value: day(f.published), mono: true }, { label: t('reader.book.publisher'), value: f.publisher }, { label: t('reader.book.language'), value: language(f.language) }]

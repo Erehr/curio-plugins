@@ -1508,7 +1508,7 @@ export class Paginator extends HTMLElement {
     static observedAttributes = [
         'flow', 'gap', 'column-gap', 'margin-top', 'margin-bottom', 'margin-left', 'margin-right',
         'max-inline-size', 'max-block-size', 'max-column-count',
-        'no-preload', 'no-background', 'no-continuous-scroll',
+        'no-preload', 'no-background', 'no-continuous-scroll', 'separate-covers',
     ]
     #root = this.attachShadow({ mode: 'open' })
     #observer = new ResizeObserver(() => this.render())
@@ -1518,6 +1518,7 @@ export class Paginator extends HTMLElement {
     #header
     #footer
     #views = new Map() // Map<sectionIndex, View>
+    #viewMargins = new Map() // Map<sectionIndex, { start, end }>
     #primaryIndex = -1
     // Internally `index` is a render unit: a whole section, or one chunk of a
     // section too big to render whole. Spine indices only cross the public API.
@@ -1982,6 +1983,9 @@ export class Paginator extends HTMLElement {
                     }
                 }
                 break
+            case 'separate-covers':
+                this.render()
+                break
         }
     }
     open(book) {
@@ -2127,6 +2131,7 @@ export class Paginator extends HTMLElement {
         view.destroy()
         this.#container.removeChild(view.element)
         this.#views.delete(index)
+        this.#viewMargins.delete(index)
         this.#padLastPage()
         this.sections[index]?.unload?.()
     }
@@ -2191,10 +2196,17 @@ export class Paginator extends HTMLElement {
         const bgSize = bgRect[this.sideProp]
         const inset = containerRect[startEdge] - bgRect[startEdge]
         const containerSize = containerRect[this.sideProp]
-        const views = this.#sortedViews.map(([, view]) => ({
-            size: view.element.getBoundingClientRect()[this.sideProp],
-            bg: textureAwareBackground(resolveBackground(view.docBackground), hasTexture),
-        }))
+        const views = this.#sortedViews.flatMap(([index, view]) => {
+            const m = this.#viewMargins.get(index)
+            const size = view.element.getBoundingClientRect()[this.sideProp]
+            const bg = textureAwareBackground(resolveBackground(view.docBackground), hasTexture)
+            const padBg = textureAwareBackground(fallbackBg, hasTexture)
+            const out = []
+            if (m?.start) out.push({ size: m.start, bg: padBg })
+            out.push({ size, bg })
+            if (m?.end) out.push({ size: m.end, bg: padBg })
+            return out
+        })
         return { fallbackBg, hasTexture, bgSize, inset, containerSize, views }
     }
     // Paint one full-bleed background segment per rendered view from a previously
@@ -2440,6 +2452,9 @@ export class Paginator extends HTMLElement {
     get noContinuousScroll() {
         return this.scrolled && this.hasAttribute('no-continuous-scroll')
     }
+    get separateCovers() {
+        return this.hasAttribute('separate-covers')
+    }
     // The layered turn styles (slide/curl, readest#555) rasterize the outgoing
     // page with the View Transitions API; when the engine lacks it the caller
     // falls through to the push/two-phase animations, so old WebViews keep
@@ -2495,8 +2510,10 @@ export class Paginator extends HTMLElement {
     get #renderedViewSize() {
         if (this.#views.size === 0) return 0
         let total = 0
-        for (const [, view] of this.#views)
-            total += view.element.getBoundingClientRect()[this.sideProp]
+        for (const [index, view] of this.#views) {
+            const m = this.#viewMargins.get(index)
+            total += (m?.start || 0) + view.element.getBoundingClientRect()[this.sideProp] + (m?.end || 0)
+        }
         return total
     }
     get #renderedStart() {
@@ -2513,11 +2530,54 @@ export class Paginator extends HTMLElement {
         // rounding, which can leave a half page a hair under half (readest#7303).
         return Math.ceil(this.#renderedViewSize / this.size - 0.01)
     }
+    // Excludes single-column first and last sections from multi-column spreads, centering each in its own spread.
+    #updateCovers() {
+        const active = this.separateCovers && !this.scrolled && !this.#vertical && this.columnCount > 1 && this.size > 0
+        if (!active) {
+            if (this.#viewMargins.size) {
+                for (const [, view] of this.#views) {
+                    view.element.style.marginInlineStart = ''
+                    view.element.style.marginInlineEnd = ''
+                }
+                this.#viewMargins.clear()
+            }
+            return
+        }
+        const pageSize = this.size
+        const firstIdx = this.#units[0]?.count === 1 ? 0 : -1
+        const lastLinear = this.sections.findLastIndex(s => s.linear !== 'no')
+        const lastSpine = this.sections.length - 1
+        const endCandidate = this.#views.has(lastSpine) && lastSpine !== lastLinear ? lastSpine : lastLinear
+        const lastIdx = endCandidate > 0 && endCandidate !== firstIdx && this.#units[endCandidate]?.count === 1 ? endCandidate : -1
+        let cursor = 0
+        for (const [index, view] of this.#sortedViews) {
+            const viewSize = view.element.getBoundingClientRect()[this.sideProp]
+            const isCover = view.contentPages === 1 && (index === firstIdx || index === lastIdx) && viewSize > 0 && viewSize < pageSize - 1
+            if (isCover) {
+                const center = (pageSize - viewSize) / 2
+                const rem = index === lastIdx ? cursor % pageSize : 0
+                const flush = rem > 1 && pageSize - rem > 1 ? pageSize - rem : 0
+                const start = flush + center
+                const end = center
+                view.element.style.marginInlineStart = `${start}px`
+                view.element.style.marginInlineEnd = `${end}px`
+                this.#viewMargins.set(index, { start, end })
+                cursor += start + viewSize + end
+            } else {
+                if (this.#viewMargins.delete(index)) {
+                    view.element.style.marginInlineStart = ''
+                    view.element.style.marginInlineEnd = ''
+                }
+                cursor += viewSize
+            }
+        }
+    }
     // Sections are sized by columns so the next one can start beside the
     // previous one's end, which leaves the book's last section ending partway
     // into a page. Pad the views to whole pages, or the browser clamps the
     // turn to the last page short of it (readest#7303).
     #padLastPage() {
+        this.#updateCovers()
         const padding = this.scrolled || !this.size ? 0
             : this.#renderedPages * this.size - this.#renderedViewSize
         this.#container.style.setProperty('--_last-page-padding', `${Math.max(0, padding)}px`)
@@ -3634,8 +3694,10 @@ export class Paginator extends HTMLElement {
     #getViewOffset(index) {
         let offset = 0
         for (const [i, view] of this.#sortedViews) {
+            const m = this.#viewMargins.get(i)
+            offset += m?.start || 0
             if (i === index) return offset
-            offset += view.element.getBoundingClientRect()[this.sideProp]
+            offset += view.element.getBoundingClientRect()[this.sideProp] + (m?.end || 0)
         }
         return offset
     }
@@ -3723,7 +3785,8 @@ export class Paginator extends HTMLElement {
         const visibleStart = this.#renderedStart
         let offset = 0
         for (const [index, view] of this.#sortedViews) {
-            const viewSize = view.element.getBoundingClientRect()[this.sideProp]
+            const m = this.#viewMargins.get(index)
+            const viewSize = (m?.start || 0) + view.element.getBoundingClientRect()[this.sideProp] + (m?.end || 0)
             if (visibleStart < offset + viewSize - 1) {
                 if (index !== this.#primaryIndex) {
                     this.#primaryIndex = index
@@ -4302,8 +4365,9 @@ export class Paginator extends HTMLElement {
         const offset = (this.#renderedPage + delta) * this.size
         if (offset < 0 || offset >= this.#renderedViewSize - 1) return null
         for (const [index, view] of this.#sortedViews) {
-            const start = this.#getViewOffset(index)
-            const end = start + view.element.getBoundingClientRect()[this.sideProp]
+            const m = this.#viewMargins.get(index)
+            const start = this.#getViewOffset(index) - (m?.start || 0)
+            const end = start + (m?.start || 0) + view.element.getBoundingClientRect()[this.sideProp] + (m?.end || 0)
             if (offset >= start - 1 && offset < end - 1)
                 return `${index}:${Math.round((offset - start) / this.size)}`
         }

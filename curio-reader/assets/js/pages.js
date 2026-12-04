@@ -20,7 +20,8 @@ const directions = () => [{ value: 'ltr', label: t('reader.directions.ltr'), ico
 const FIT_ICONS = { page: 'maximize', width: 'arrow-autofit-width', height: 'arrow-autofit-height' }
 const GRID_STYLES = ['grid', 'justified', 'masonry']
 const GRID_ICONS = { grid: 'layout-grid', justified: 'layout-rows', masonry: 'layout-dashboard' }
-const SAVE_MS = 800
+const SAVE_MS = 200
+const START_TURNS = 2
 // a menu longer than this points to the side strip instead
 const MENU_MARKS = 40
 const MENU_PLACES = 200
@@ -58,6 +59,11 @@ export class PagesReading {
     this.contents = []
     // opening on a page isn't reading it; turning one is
     this.firstPage = null
+    this.lastPage = null
+    this.moved = false
+    this.turns = 0
+    this.keptPage = null
+    this.started = false
     this.unsaved = null
   }
 
@@ -109,6 +115,12 @@ export class PagesReading {
     this.own = kept.view || {}
     this.ownWas = { ...this.own }
     const start = Math.min(Math.max(0, kept.page || 0), source.pages.length - 1)
+    this.keptPage = Number.isInteger(kept.page) && kept.page > 0 ? start : null
+    this.started = !!(this.keptPage != null || this.shell.readState.r?.state === 'reading')
+    this.firstPage = null
+    this.lastPage = null
+    this.moved = false
+    this.turns = 0
     source.marks = new Set(this.marks.map((b) => b.page))
     this.grid.pictures = source
     this.grid.clear()
@@ -158,8 +170,32 @@ export class PagesReading {
   onPlace(p) {
     this.place = p
     this.showPlace()
-    this.saveSoon()
-    this.noteProgress()
+    if (!this.item || this.grid.shown || !p.count) return
+    if (this.firstPage == null) {
+      this.firstPage = p.page
+      this.lastPage = p.page
+    }
+    if (p.page !== this.firstPage) this.moved = true
+    if (this.moved && p.page !== this.lastPage) this.turns++
+    this.lastPage = p.page
+    const last = p.pages[p.pages.length - 1]
+    const atStart = p.page === 0
+    const atEnd = last >= p.count - 1
+    if (this.moved && atStart) {
+      const wasStarted = this.started || this.keptPage != null
+      this.started = false
+      this.turns = 0
+      this.keptPage = null
+      this.shell.readState.note(this.item.id, { moved: true, atStart: true, progress: 0, finished: false })
+      if (wasStarted) this.saveSoon(!this.view_().continuous)
+      return
+    }
+    const minPage = Math.min(START_TURNS, Math.max(1, p.count - 1))
+    if (!this.started && this.moved && !atStart && (atEnd || this.turns >= START_TURNS || p.page >= minPage)) this.started = true
+    if (!this.started) return
+    this.keptPage = p.page
+    this.shell.readState.note(this.item.id, { moved: this.moved, atStart: false, progress: ((last + 1) / p.count) * 100, finished: atEnd })
+    if (this.moved) this.saveSoon(!this.view_().continuous)
   }
 
   /** The toolbar and the side strip at the place shown. */
@@ -177,21 +213,14 @@ export class PagesReading {
     this.showPlace()
   }
 
-  noteProgress() {
-    const place = this.place
-    if (!this.item || this.grid.shown || !place.count) return
-    const last = place.pages[place.pages.length - 1]
-    if (this.firstPage == null) this.firstPage = place.page
-    this.shell.readState.note(this.item.id, { moved: place.page !== this.firstPage, progress: ((last + 1) / place.count) * 100, finished: last >= place.count - 1 })
-  }
-
   // the page is kept a moment after it settles; a choice at once, as the viewer may close right after it and a closing page can't call any more
   saveSoon(now = false) {
     if (!this.item) return
     const changed = rememberedChanges(this.own, this.ownWas)
     this.ownWas = { ...this.own }
     if (changed) this.shell.remember(this.kind, changed)
-    this.unsaved = { id: this.item.id, value: { page: this.place.page, ...(Object.keys(this.own).length ? { view: this.own } : {}), ...(this.marks.length ? { bookmarks: this.marks } : {}) } }
+    const page = this.started && this.keptPage != null ? { page: this.keptPage } : {}
+    this.unsaved = { id: this.item.id, value: { ...page, ...(Object.keys(this.own).length ? { view: this.own } : {}), ...(this.marks.length ? { bookmarks: this.marks } : {}) } }
     clearTimeout(this.saving)
     if (now) this.save()
     else this.saving = setTimeout(() => this.save(), SAVE_MS)
