@@ -57,7 +57,8 @@ html, body { height: 100%; margin: 0; overflow: hidden; background: transparent;
 
 /* the floating panel beside the pages, pushing #main aside when open */
 #side { position: absolute; top: calc(0.28rem * var(--g)); bottom: calc(0.84rem * var(--g)); left: calc(0.7rem * var(--g)); width: var(--side-w, 18.18rem); display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: calc(10px * var(--r)); background: var(--panel); overflow: hidden; z-index: 4; }
-html.fx-see-through #side { background: color-mix(in srgb, var(--panel) var(--fx-side, 60%), transparent); }
+html.fx-see-through #side { background: color-mix(in srgb, var(--text) 4%, transparent); }
+html.fx-see-through.fx-inactive #side { background: var(--panel); }
 body.side-open #main { left: calc(var(--side-w, 18.18rem) + 1.4rem * var(--g)); }
 body.side-right #side { left: auto; right: calc(0.7rem * var(--g)); }
 body.side-open.side-right #main { left: 0; right: calc(var(--side-w, 18.18rem) + 1.4rem * var(--g)); }
