@@ -135,7 +135,7 @@ export class FixedBook extends PagesReading {
   }
 
   moreButtons() {
-    return [{ id: 'search', label: t('reader.side.search'), icon: 'search' }]
+    return [{ id: 'search', label: t('reader.side.search'), icon: 'search', on: this.shell.panelOpen('search') }]
   }
 
   moreKeys() {

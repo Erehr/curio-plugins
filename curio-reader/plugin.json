@@ -41,8 +41,8 @@
   "viewer_tools": [
     { "id": "place", "title": "Progress", "icon": "progress", "kind": "slider" },
     { "id": "chapter", "title": "Chapter", "icon": "list", "kind": "text" },
-    { "id": "side", "title": "Sidebar", "icon": "layout-sidebar", "kind": "button" },
-    { "id": "bookmark", "title": "Bookmark", "icon": "bookmark", "kind": "button" },
+    { "id": "side", "title": "Contents", "icon": "list", "kind": "button" },
+    { "id": "bookmark", "title": "Bookmarks", "icon": "bookmark", "kind": "button" },
     { "id": "search", "title": "Search", "icon": "search", "kind": "button" },
     { "id": "grid", "title": "Page grid", "icon": "layout-grid", "kind": "button" },
     { "id": "gridStyle", "title": "Grid style", "icon": "layout-dashboard", "kind": "button" },
@@ -54,7 +54,7 @@
     { "id": "look", "title": "Appearance", "icon": "adjustments-horizontal", "kind": "button" }
   ],
   "viewer_keys": [
-    { "id": "side", "title": "Sidebar", "key": "T" },
+    { "id": "side", "title": "Contents", "key": "T" },
     { "id": "bookmark", "title": "Bookmark", "key": "B" },
     { "id": "markBack", "title": "Previous bookmark", "key": "[" },
     { "id": "markAhead", "title": "Next bookmark", "key": "]" },

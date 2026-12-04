@@ -153,7 +153,7 @@ export class Books {
   }
 
   firstTab() {
-    return this.toc?.length ? 'contents' : 'bookmarks'
+    return 'contents'
   }
 
   pageMenu() {
@@ -195,7 +195,7 @@ export class Books {
       if (Number.isInteger(i) && this.sectionLabels[i] == null) this.sectionLabels[i] = entry.label
     }
     for (let i = 1; i < book.sections.length; i++) this.sectionLabels[i] ??= this.sectionLabels[i - 1]
-    this.shell.side.setTabs([...(this.toc.length ? ['contents'] : []), 'bookmarks', 'search'])
+    this.shell.side.setTabs(['contents', 'bookmarks', 'search'])
     this.shell.side.load(this.toc.map(({ key, label, depth }) => ({ key, label, depth })), this.labelled())
     await this.show(kept.cfi)
     if (token !== this.token) return
@@ -421,14 +421,13 @@ export class Books {
     const d = this.loc
     const chapter = d.tocItem?.label?.trim()
     const page = d.pageItem?.label ? `${t('reader.places.pageShort', { page: d.pageItem.label })} · ` : ''
-    const marked = this.shownMarks().size > 0
     this.shell.setTools({
       labels: [{ id: 'place', text: `${page}${pct(d.fraction)}` }, ...(chapter ? [{ id: 'chapter', text: chapter }] : [])],
       slider: { id: 'place', label: t('reader.tools.position'), min: 0, max: SLIDER_STEPS, value: Math.round((d.fraction || 0) * SLIDER_STEPS), dir: this.book?.dir === 'rtl' ? 'rtl' : 'ltr' },
       buttons: [
-        { id: 'side', label: t('reader.side.sidebar'), icon: 'layout-sidebar', on: !!v.side },
-        { id: 'bookmark', label: marked ? t('reader.marks.remove') : t('reader.marks.bookmark'), icon: 'bookmark', on: marked },
-        { id: 'search', label: t('reader.side.search'), icon: 'search' },
+        { id: 'side', label: t('reader.side.contents'), icon: 'list', on: this.shell.panelOpen('contents') },
+        { id: 'bookmark', label: t('reader.side.bookmarks'), icon: 'bookmark', on: this.shell.panelOpen('bookmarks') },
+        { id: 'search', label: t('reader.side.search'), icon: 'search', on: this.shell.panelOpen('search') },
         { id: 'layout', label: t('reader.tools.page'), icon: 'layout', panel: this.layoutPanel() },
         { id: 'look', label: t('reader.tools.text'), icon: 'typography', panel: this.lookPanel() },
       ],
@@ -567,9 +566,15 @@ export class Books {
         this.textSize(100)
         return true
       case 'Escape':
-        if (this.note.hidden) return false
-        this.closeNote()
-        return true
+        if (!this.note.hidden) {
+          this.closeNote()
+          return true
+        }
+        if (this.shell.side.open) {
+          this.shell.closeSide()
+          return true
+        }
+        return false
     }
     return false
   }
@@ -644,7 +649,7 @@ export class Books {
     const has = this.shownMarks().size > 0
     const items = [
       { id: 'toggle', label: has ? t('reader.marks.remove') : t('reader.marks.add'), icon: has ? 'bookmark-off' : 'bookmark-plus' },
-      { id: 'strip', label: this.shell.side.open ? t('reader.side.hide') : t('reader.side.show'), icon: 'layout-sidebar' },
+      { id: 'strip', label: this.shell.side.open ? t('reader.side.hide') : t('reader.side.show'), icon: 'list' },
       { id: 'search', label: t('reader.side.search'), icon: 'search' },
     ]
     if (this.history()) items.push({ id: 'back', label: t('reader.nav.back'), icon: 'arrow-back-up' })
@@ -652,7 +657,7 @@ export class Books {
     if (this.toc.length) items.push({ separator: true }, { label: t('reader.side.contents'), icon: 'list', items: this.toc.slice(0, MENU_PLACES).map((c) => ({ id: `go:${c.key}`, label: `${'  '.repeat(c.depth)}${c.label}` })) })
     const { id } = await this.curio.ui.menu({ items }).catch(() => ({ id: null }))
     if (id === 'toggle') this.toggleMark()
-    else if (id === 'strip') this.shell.toggleSide()
+    else if (id === 'strip') this.shell.side.open ? this.shell.closeSide() : this.shell.openPanel('contents')
     else if (id === 'search') this.shell.find()
     else if (id === 'back') this.view.history.back()
     else if (id?.startsWith('go:')) this.view.goTo(id.slice(3))

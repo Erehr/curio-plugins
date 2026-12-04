@@ -12,9 +12,15 @@
       "bookmarks": "Bookmarks",
       "pages": "Pages",
       "search": "Search",
-      "sidebar": "Sidebar",
-      "show": "Show sidebar",
-      "hide": "Hide sidebar",
+      "sidebar": "Contents",
+      "show": "Show contents",
+      "hide": "Hide contents",
+      "close": "Close",
+      "filterContents": "Filter contents",
+      "filterBookmarks": "Filter bookmarks",
+      "goToPage": "Go to page",
+      "noMatches": "No matches.",
+      "noContents": "No table of contents.",
       "resize": "Drag to resize"
     },
     "search": {
@@ -247,8 +253,8 @@
     "viewerTools": {
       "place": "Progress",
       "chapter": "Chapter",
-      "side": "Sidebar",
-      "bookmark": "Bookmark",
+      "side": "Contents",
+      "bookmark": "Bookmarks",
       "search": "Search",
       "grid": "Page grid",
       "gridStyle": "Grid style",
@@ -260,7 +266,7 @@
       "look": "Appearance"
     },
     "viewerKeys": {
-      "side": "Sidebar",
+      "side": "Contents",
       "bookmark": "Bookmark",
       "markBack": "Previous bookmark",
       "markAhead": "Next bookmark",

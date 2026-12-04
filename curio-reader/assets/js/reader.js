@@ -30,6 +30,7 @@ const side = new Side(sideEl, {
     go: (key) => reading?.goTo(key),
     menu: (p, pages) => reading?.pageMenu(p, pages),
     toggle: () => reading?.toggleMark(),
+    close: () => closeSide(),
     remove: (key) => reading?.removeMark(key),
     rename: (key, label) => reading?.renameMark(key, label),
     tab: (tab) => reading?.setOwn({ sideTab: tab }),
@@ -47,6 +48,9 @@ const shell = {
   say,
   layoutSide,
   toggleSide,
+  openPanel,
+  closeSide,
+  panelOpen,
   changeSettings,
   settings: () => settings,
   remembered: (kind) => settings[`${kind}View`] || {},
@@ -58,8 +62,11 @@ const shell = {
   // a key a frame in the page didn't use goes on to Curio, as one pressed in the page itself does
   passKey: (e) => dispatchEvent(new KeyboardEvent('keydown', { key: e.key, code: e.code, ctrlKey: e.ctrlKey, shiftKey: e.shiftKey, altKey: e.altKey, metaKey: e.metaKey, repeat: e.repeat, cancelable: true })),
   find: () => {
-    if (!reading?.view_().side) toggleSide()
+    if (!reading?.sideable) return
+    reading.setOwn({ side: true, sideTab: 'search' })
+    layoutSide()
     side.find()
+    reading.tools()
   },
 }
 const comic = new Comic(main, shell)
@@ -136,11 +143,33 @@ function layoutSide() {
   side.resized()
 }
 
-function toggleSide() {
-  if (!reading?.sideable) return
-  reading.setOwn({ side: !reading.view_().side })
+function panelOpen(tab) {
+  const v = reading?.view_()
+  if (!reading?.sideable || !v?.side) return false
+  const at = v.sideTab || side.tab || reading.firstTab()
+  if (tab === 'contents') return at === 'contents' || at === 'pages'
+  return at === tab
+}
+
+function closeSide() {
+  if (!reading?.sideable || !reading.view_().side) return
+  reading.setOwn({ side: false })
   layoutSide()
   reading.tools()
+}
+
+function openPanel(tab) {
+  if (!reading?.sideable) return
+  if (panelOpen(tab)) return closeSide()
+  const target = tab === 'contents' ? reading.firstTab() : tab
+  reading.setOwn({ side: true, sideTab: target })
+  layoutSide()
+  side.focusQuery()
+  reading.tools()
+}
+
+function toggleSide() {
+  openPanel('contents')
 }
 
 curio.on('plugin.keys', ({ data }) => {
@@ -149,11 +178,18 @@ curio.on('plugin.keys', ({ data }) => {
 })
 
 curio.on('plugin.tool', ({ data }) => {
-  if (data.id === 'side') toggleSide()
+  if (data.id === 'side') openPanel('contents')
+  else if (data.id === 'bookmark' && !data.menu && !data.key) openPanel('bookmarks')
+  else if (data.id === 'search' && !data.key) openPanel('search')
   else reading?.tool(data.id, data.menu, data.value)
 })
 
 document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && side.open && !e.target?.closest?.('input, textarea, select')) {
+    closeSide()
+    e.preventDefault()
+    return
+  }
   if (reading?.key(e)) e.preventDefault()
 })
 

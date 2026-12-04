@@ -1,78 +1,83 @@
-// The side strip beside the pages: contents, bookmarks, every page small or a search, one tab at a time; the lists come from the reader, so either engine fills it.
+// The floating panel beside the pages: contents, bookmarks, page thumbnails or in-book search, one pane at a time with a unified search bar and close button.
 // Places are told by key (a page for pictures, an href or CFI for books), with a label and the number shown beside it.
 import { Grid } from './grid.js'
 import { t } from './text.js'
 
-const TABS = ['contents', 'bookmarks', 'pages', 'search']
+const PANES = ['contents', 'bookmarks', 'pages', 'search']
 export const SIDE_MIN = 180
 export const SIDE_MAX = 560
 // a search stops listing past this many results
 const FOUND_MAX = 1000
 
+const ICONS = {
+  search: '<circle cx="10" cy="10" r="7"/><path d="M21 21l-6-6"/>',
+  'bookmark-plus': '<path d="M12 17l-6 4v-14a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v5"/><path d="M16 19h6"/><path d="M19 16v6"/>',
+  'bookmark-off': '<path d="M7.708 3.721a3.982 3.982 0 0 1 2.292-.721h4a4 4 0 0 1 4 4v7m0 4v3l-6-4-6 4v-14c0-.308.035-.609.1-.897"/><path d="M3 3l18 18"/>',
+  list: '<path d="M9 6h11M9 12h11M9 18h11M5 6v.01M5 12v.01M5 18v.01"/>',
+  'layout-grid': '<rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><rect x="14" y="14" width="6" height="6" rx="1"/>',
+  x: '<path d="M18 6l-12 12"/><path d="M6 6l12 12"/>',
+}
+const svg = (name, cls = '') => `<svg${cls ? ` class="${cls}"` : ''} viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`
 const el = (tag, cls, text) => Object.assign(document.createElement(tag), cls ? { className: cls } : {}, text != null ? { textContent: text } : {})
 
 export class Side {
-  /** `pictures` gives the Pages tab its pages; `on` hears go(key), menu(page, pages), toggle(), rename(key, label), remove(key), tab(name), resized(width), resizing(width), search(query) (an async iterable), stopSearch(). */
+  /** `pictures` gives the Pages pane its pages; `on` hears go(key), menu(page, pages), toggle(), close(), rename(key, label), remove(key), tab(name), resized(width), resizing(width), search(query) (an async iterable), stopSearch(). */
   constructor(host, { pictures, on }) {
     this.host = host
     this.on = on
-    this.tab = 'pages'
+    this.tab = 'contents'
     this.has = ['contents', 'bookmarks', 'pages']
     this.contents = []
     this.marks = []
     this.markRows = []
+    this.queries = { contents: '', bookmarks: '', pages: '', search: '' }
     this.place = { contentsAt: -1, shown: new Set(), markText: '', pages: [] }
-    this.tabs = el('div', 'tabs')
-    this.tabs.setAttribute('role', 'tablist')
+
+    // single compact header bar matching Curio's floating list popovers: search input + context action + close
+    this.searchBar = el('div', 'side-search')
+    this.searchBar.insertAdjacentHTML('beforeend', svg('search', 's-ico'))
+    this.query = el('input')
+    this.query.type = 'search'
+    this.query.spellcheck = false
+    this.query.addEventListener('input', () => this.onQueryInput())
+    this.query.addEventListener('keydown', (e) => this.onQueryKey(e))
+    this.markButton = el('button', 'icon-btn')
+    this.markButton.hidden = true
+    this.markButton.addEventListener('click', () => this.on.toggle())
+    this.switchButton = el('button', 'icon-btn')
+    this.switchButton.hidden = true
+    this.switchButton.addEventListener('click', () => this.show(this.tab === 'pages' ? 'contents' : 'pages', true))
+    this.closeButton = el('button', 'icon-btn')
+    this.closeButton.innerHTML = svg('x')
+    this.closeButton.addEventListener('click', () => this.on.close())
+    this.searchBar.append(this.query, this.markButton, this.switchButton, this.closeButton)
+
     this.panes = {}
-    for (const id of TABS) {
-      const b = el('button', 'tab')
-      b.dataset.tab = id
-      b.setAttribute('role', 'tab')
-      b.addEventListener('click', () => this.show(id, true))
-      this.tabs.append(b)
+    for (const id of PANES) {
       this.panes[id] = el('div', 'pane')
       this.panes[id].dataset.pane = id
     }
     this.contentsList = el('div', 'places')
     this.panes.contents.append(this.contentsList)
-    this.markButton = el('button', 'btn mark')
-    this.markButton.addEventListener('click', () => this.on.toggle())
     this.marksList = el('div', 'places')
-    const head = el('div', 'head')
-    head.append(this.markButton)
-    this.panes.bookmarks.append(head, this.marksList)
+    this.panes.bookmarks.append(this.marksList)
     this.grid = new Grid(this.panes.pages, { pictures, onOpen: (p) => this.on.go(p), onMenu: (p, pages) => this.on.menu(p, pages), onSelect: () => {} })
-    this.query = el('input', 'grow')
-    this.query.type = 'search'
-    this.query.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') {
-        e.preventDefault()
-        this.search(this.query.value)
-      } else if (e.key === 'Escape') {
-        e.preventDefault()
-        if (this.query.value) this.search((this.query.value = ''))
-        else this.query.blur()
-      }
-    })
-    const find = el('div', 'head')
-    find.append(this.query)
     this.found = el('div', 'places found')
     this.foundNote = el('p', 'faint empty')
-    this.panes.search.append(find, this.foundNote, this.found)
+    this.panes.search.append(this.foundNote, this.found)
     this.handle = el('div', 'resize')
     this.handle.addEventListener('pointerdown', (e) => this.drag(e))
-    host.append(this.tabs, ...Object.values(this.panes), this.handle)
+    host.append(this.searchBar, ...Object.values(this.panes), this.handle)
     host.addEventListener('contextmenu', (e) => e.target.closest('input') || e.preventDefault())
     this.words()
   }
 
   /** Its own words, again in another language. */
   words() {
-    for (const b of this.tabs.children) b.textContent = t(`reader.side.${b.dataset.tab}`)
-    this.query.placeholder = t('reader.search.placeholder')
-    this.query.setAttribute('aria-label', t('reader.search.placeholder'))
+    this.closeButton.title = t('reader.side.close')
+    this.closeButton.setAttribute('aria-label', t('reader.side.close'))
     this.handle.title = t('reader.side.resize')
+    this.syncHeader()
     if (this.open) this.show()
   }
 
@@ -80,27 +85,98 @@ export class Side {
     return !this.host.hidden
   }
 
-  /** The tabs this engine has, in order. */
+  /** The panes this engine supports. */
   setTabs(ids) {
     this.has = ids
-    for (const b of this.tabs.children) b.hidden = !ids.includes(b.dataset.tab)
   }
 
-  /** Opens the strip at a tab; the Contents tab only when there are any. */
+  placeholderOf(tab) {
+    if (tab === 'contents') return t('reader.side.filterContents')
+    if (tab === 'bookmarks') return t('reader.side.filterBookmarks')
+    if (tab === 'pages') return t('reader.side.goToPage')
+    return t('reader.search.placeholder')
+  }
+
+  syncHeader() {
+    const ph = this.placeholderOf(this.tab)
+    this.query.placeholder = ph
+    this.query.setAttribute('aria-label', ph)
+    const next = this.queries[this.tab] || ''
+    if (this.query.value !== next) this.query.value = next
+    const isBookmarks = this.tab === 'bookmarks'
+    this.markButton.hidden = !isBookmarks
+    if (isBookmarks) {
+      const marked = this.place.shown.size > 0
+      this.markButton.innerHTML = svg(marked ? 'bookmark-off' : 'bookmark-plus')
+      this.markButton.title = this.place.markText || (marked ? t('reader.marks.remove') : t('reader.marks.add'))
+      this.markButton.setAttribute('aria-label', this.markButton.title)
+    }
+    const canSwitch = (this.tab === 'contents' || this.tab === 'pages') && this.contents.length > 0 && this.has.includes('pages')
+    this.switchButton.hidden = !canSwitch
+    if (canSwitch) {
+      const toPages = this.tab === 'contents'
+      this.switchButton.innerHTML = svg(toPages ? 'layout-grid' : 'list')
+      this.switchButton.title = t(toPages ? 'reader.side.pages' : 'reader.side.contents')
+      this.switchButton.setAttribute('aria-label', this.switchButton.title)
+    }
+  }
+
+  onQueryInput() {
+    this.queries[this.tab] = this.query.value
+    if (this.tab === 'contents') this.drawContents()
+    else if (this.tab === 'bookmarks') this.drawMarks()
+    else if (this.tab === 'pages') {
+      const n = parseInt(this.query.value.trim(), 10)
+      const count = this.grid.pictures?.pages?.length || 0
+      if (Number.isInteger(n) && n >= 1 && n <= count) this.grid.show({ gridStyle: 'masonry', gridSize: this.panes.pages.clientWidth }, n - 1)
+    } else if (this.tab === 'search' && !this.query.value.trim()) {
+      this.search('')
+    }
+  }
+
+  onQueryKey(e) {
+    if (e.key === 'Enter') {
+      e.preventDefault()
+      if (this.tab === 'search') this.search(this.query.value)
+      else if (this.tab === 'pages') {
+        const n = parseInt(this.query.value.trim(), 10)
+        const count = this.grid.pictures?.pages?.length || 0
+        if (Number.isInteger(n) && count) this.on.go(Math.max(0, Math.min(count - 1, n - 1)))
+      } else if (this.tab === 'contents') this.contentsList.querySelector('.place')?.click()
+      else if (this.tab === 'bookmarks') this.marksList.querySelector('.place')?.click()
+    } else if (e.key === 'Escape') {
+      e.preventDefault()
+      if (this.query.value) {
+        this.query.value = ''
+        this.onQueryInput()
+      } else {
+        this.on.close()
+      }
+    }
+  }
+
+  /** Opens the floating panel at a pane; falls back to Pages when a comic/PDF has no contents. */
   show(tab = this.tab, chosen = false) {
-    if (!this.has.includes(tab) || (tab === 'contents' && !this.contents.length)) tab = this.has.find((x) => x !== 'contents') || 'bookmarks'
+    if (tab === 'contents' && !this.contents.length && this.has.includes('pages')) tab = 'pages'
+    if (!this.has.includes(tab)) tab = this.has[0] || 'bookmarks'
     this.tab = tab
     this.host.hidden = false
-    this.tabs.querySelector('[data-tab=contents]').hidden = !this.contents.length || !this.has.includes('contents')
-    for (const b of this.tabs.children) b.classList.toggle('on', b.dataset.tab === tab)
     for (const [id, p] of Object.entries(this.panes)) p.hidden = id !== tab
+    this.syncHeader()
     if (tab === 'pages') this.grid.show({ gridStyle: 'masonry', gridSize: this.panes.pages.clientWidth }, this.place.pages[0] ?? 0)
     else this.grid.hide()
     this.grid.showCurrent(this.place.pages)
     this.drawContents()
     this.drawMarks()
-    if (tab === 'search') this.query.focus()
-    if (chosen) this.on.tab(tab)
+    if (chosen) {
+      this.focusQuery()
+      this.on.tab(tab)
+    }
+  }
+
+  focusQuery() {
+    this.query.focus()
+    this.query.select()
   }
 
   hide() {
@@ -108,7 +184,7 @@ export class Side {
     this.grid.hide()
   }
 
-  /** What the Pages tab shows: the comic's pictures or a PDF's pages. */
+  /** What the Pages pane shows: the comic's pictures or a PDF's pages. */
   setPictures(pictures) {
     if (this.grid.pictures === pictures) return
     this.grid.pictures = pictures
@@ -119,9 +195,10 @@ export class Side {
   load(contents, marks) {
     this.contents = contents
     this.marks = marks
+    this.queries = { contents: '', bookmarks: '', pages: '', search: '' }
+    this.query.value = ''
     this.grid.clear()
     this.stopSearch()
-    this.query.value = ''
     this.found.replaceChildren()
     this.foundNote.textContent = ''
     if (this.open) this.show()
@@ -145,18 +222,22 @@ export class Side {
   updateContentsPlace() {
     if (this.tab !== 'contents') return
     const at = this.place.contentsAt
-    const children = this.contentsList.children
-    for (let i = 0; i < children.length; i++) children[i].classList.toggle('current', i === at)
-    children[at]?.scrollIntoView({ block: 'nearest' })
+    let active = null
+    for (const row of this.contentsList.children) {
+      const hit = row.dataset.index != null && Number(row.dataset.index) === at
+      row.classList.toggle('current', hit)
+      if (hit) active = row
+    }
+    active?.scrollIntoView({ block: 'nearest' })
   }
 
   updateMarksPlace() {
     if (this.tab !== 'bookmarks' || this.renaming) return
-    this.markButton.textContent = this.place.markText
+    this.syncHeader()
     for (const { key, el: row } of this.markRows) row.classList.toggle('current', this.place.shown.has(key))
   }
 
-  /** The width changed (the window, or the handle): the pages tab lays its pictures out again. */
+  /** The width changed (the window, or the handle): the pages pane lays its pictures out again. */
   resized() {
     if (this.open && this.tab === 'pages') this.grid.set({ gridStyle: 'masonry', gridSize: this.panes.pages.clientWidth })
   }
@@ -172,26 +253,42 @@ export class Side {
 
   drawContents() {
     if (this.tab !== 'contents') return
+    if (!this.contents.length) {
+      this.contentsList.replaceChildren(el('p', 'faint empty', t('reader.side.noContents')))
+      return
+    }
+    const q = (this.queries.contents || '').trim().toLowerCase()
     const at = this.place.contentsAt
-    const rows = this.contents.map((c, i) => {
+    const rows = []
+    let active = null
+    this.contents.forEach((c, i) => {
+      if (q && !c.label.toLowerCase().includes(q) && !String(c.num ?? '').includes(q)) return
       const r = this.row(c.label, c.key, c.num, i === at)
+      r.dataset.index = String(i)
       if (c.depth) r.style.paddingInlineStart = `calc(${10 + c.depth * 14}px * var(--g))`
-      return r
+      if (i === at) active = r
+      rows.push(r)
     })
-    this.contentsList.replaceChildren(...rows)
-    rows[at]?.scrollIntoView({ block: 'nearest' })
+    if (!rows.length) this.contentsList.replaceChildren(el('p', 'faint empty', t('reader.side.noMatches')))
+    else {
+      this.contentsList.replaceChildren(...rows)
+      if (!q) active?.scrollIntoView({ block: 'nearest' })
+    }
   }
 
   drawMarks() {
     if (this.tab !== 'bookmarks' || this.renaming) return
-    this.markButton.textContent = this.place.markText
+    this.syncHeader()
     this.markRows = []
     if (!this.marks.length) {
       const k = this.on.keyOf
       this.marksList.replaceChildren(el('p', 'faint empty', k('bookmark') ? t('reader.marks.noneKey', { key: k('bookmark') }) : t('reader.marks.noneYet')))
       return
     }
-    this.marksList.replaceChildren(...this.marks.map((b) => {
+    const q = (this.queries.bookmarks || '').trim().toLowerCase()
+    const rows = []
+    for (const b of this.marks) {
+      if (q && !b.text.toLowerCase().includes(q) && !String(b.num ?? '').toLowerCase().includes(q)) continue
       const r = this.row(b.text, b.key, b.num, this.place.shown.has(b.key))
       const x = el('button', 'x', '×')
       x.setAttribute('aria-label', t('reader.marks.remove'))
@@ -200,8 +297,10 @@ export class Side {
       r.append(x)
       r.querySelector('.label').addEventListener('dblclick', (e) => this.rename(e.target, b))
       this.markRows.push({ key: b.key, el: r })
-      return r
-    }))
+      rows.push(r)
+    }
+    if (!rows.length) this.marksList.replaceChildren(el('p', 'faint empty', t('reader.side.noMatches')))
+    else this.marksList.replaceChildren(...rows)
   }
 
   /** A bookmark's name, edited in place: Enter keeps it, Escape doesn't, an empty one goes back to the place's own. */
@@ -230,10 +329,11 @@ export class Side {
     input.addEventListener('blur', () => finish(true))
   }
 
-  /** Shows the search tab with `text` searched for. */
+  /** Shows the search pane with `text` searched for. */
   find(text) {
-    if (text != null) this.query.value = text
+    if (text != null) this.queries.search = text
     this.show('search', true)
+    this.focusQuery()
     if (text) this.search(text)
   }
 
