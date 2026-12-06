@@ -1,15 +1,13 @@
-# One plugin released on its own, from a tag <folder>-v<version> (curio-reader-v0.7.0): the version must be that folder's plugin.json's, and the release holds <folder>-<version>.zip, the plugin's folder to unpack and add in Curio's Settings › Plugins.
-# Notes come from the typed commit titles that touched that folder since its previous tag. Run by hand with a folder's name, it packs that plugin as an artifact only.
+# Lockstep release of all official plugins for a Curio version, from a tag v<version> (e.g. v1.3.0):
+# every top-level plugin folder's plugin.json must have version and min_curio equal to <version>.
+# Produces <folder>-<version>.zip for each plugin on one GitHub release, with notes grouped per plugin.
+# Run by hand (workflow_dispatch), it packs every plugin as an artifact only.
 name: release
 
 on:
-  workflow_dispatch:
-    inputs:
-      plugin:
-        description: The plugin's folder (curio-reader, curio-models, curio-ai-generated, curio-downloader)
-        required: true
+  workflow_dispatch: {}
   push:
-    tags: ["*-v*"]
+    tags: ["v*"]
 
 permissions:
   contents: write
@@ -22,56 +20,80 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: The plugin and its version
-        id: which
-        env:
-          PICKED: ${{ inputs.plugin }}
+      - name: Check plugins and pack
+        id: pack
         run: |
-          if [ "${GITHUB_REF_TYPE}" = tag ]; then name=${GITHUB_REF_NAME%-v*}; want=${GITHUB_REF_NAME##*-v}; else name=$PICKED; want=; fi
-          [ -f "$name/plugin.json" ] || { echo "::error::No plugin.json in a folder named $name"; exit 1; }
-          v=$(node -p "require('./$name/plugin.json').version")
-          [ -z "$want" ] || [ "$want" = "$v" ] || { echo "::error::The tag says $want but $name/plugin.json says $v"; exit 1; }
-          title=$(node -p "require('./$name/plugin.json').name || '$name'")
-          echo "name=$name" >> "$GITHUB_OUTPUT"
-          echo "version=$v" >> "$GITHUB_OUTPUT"
-          echo "title=$title" >> "$GITHUB_OUTPUT"
-
-      - name: Pack
-        run: |
+          want=""
+          if [ "${GITHUB_REF_TYPE}" = tag ]; then want=${GITHUB_REF_NAME#v}; fi
           mkdir -p dist
-          zip -r -q "dist/${{ steps.which.outputs.name }}-${{ steps.which.outputs.version }}.zip" "${{ steps.which.outputs.name }}" -x "*/.*"
-          unzip -l "dist/${{ steps.which.outputs.name }}-${{ steps.which.outputs.version }}.zip" | tail -1
+          node - "$want" <<'EOF'
+          const fs = require('fs')
+          const { execFileSync } = require('child_process')
+          const want = process.argv[2]
+          const dirs = fs.readdirSync('.', { withFileTypes: true })
+            .filter((d) => d.isDirectory() && !d.name.startsWith('.') && fs.existsSync(`${d.name}/plugin.json`))
+            .map((d) => d.name)
+            .sort()
+          if (!dirs.length) { console.error('::error::No plugin folders found'); process.exit(1) }
+          for (const dir of dirs) {
+            const m = JSON.parse(fs.readFileSync(`${dir}/plugin.json`, 'utf8'))
+            if (want) {
+              if (m.version !== want) { console.error(`::error::Tag says ${want} but ${dir}/plugin.json version is ${m.version}`); process.exit(1) }
+              if (m.min_curio !== want) { console.error(`::error::Tag says ${want} but ${dir}/plugin.json min_curio is ${m.min_curio}`); process.exit(1) }
+            }
+            const ver = want || m.version
+            const out = `dist/${dir}-${ver}.zip`
+            execFileSync('zip', ['-r', '-q', out, dir, '-x', '*/.*'], { stdio: 'inherit' })
+            console.log(`packed ${out}`)
+          }
+          EOF
+          echo "version=${want:-dev}" >> "$GITHUB_OUTPUT"
 
       - uses: actions/upload-artifact@v7
         with:
-          name: ${{ steps.which.outputs.name }}
+          name: curio-plugins-${{ steps.pack.outputs.version }}
           path: dist/*.zip
 
-      # the typed commit titles that touched this plugin since its previous tag, grouped by type
+      # typed commit titles touching each plugin since the previous v* tag (or that plugin's last legacy <folder>-v* tag)
       - name: Release notes
         if: github.ref_type == 'tag'
-        env:
-          PLUGIN: ${{ steps.which.outputs.name }}
         run: |
-          prev=$(git describe --tags --abbrev=0 --match "$PLUGIN-v*" "$GITHUB_REF_NAME^" 2>/dev/null || true)
-          git log --no-merges --format=%s "${prev:+$prev..}$GITHUB_REF_NAME" -- "$PLUGIN" > commits.txt
-          node - "$prev" <<'EOF'
+          node - "$GITHUB_REF_NAME" <<'EOF'
           const fs = require('fs')
-          const prev = process.argv[2]
+          const { execFileSync } = require('child_process')
+          const tag = process.argv[2]
+          const run = (args) => { try { return execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim() } catch { return '' } }
+          const prevLockstep = run(['describe', '--tags', '--abbrev=0', '--match', 'v*', `${tag}^`])
+          const dirs = fs.readdirSync('.', { withFileTypes: true })
+            .filter((d) => d.isDirectory() && !d.name.startsWith('.') && fs.existsSync(`${d.name}/plugin.json`))
+            .map((d) => d.name)
+            .sort()
           const groups = [['break', 'Breaking changes'], ['security', 'Security'], ['feat', 'New'], ['change', 'Changed'], ['fix', 'Fixed'], ['perf', 'Performance'], ['remove', 'Removed']]
           const internal = new Set(['docs', 'test', 'build', 'refactor', 'chore', 'ci', 'style'])
-          const found = Object.fromEntries(groups.map(([t]) => [t, []]))
-          const other = []
-          for (const title of fs.readFileSync('commits.txt', 'utf8').split('\n').filter(Boolean)) {
-            const m = title.match(/^(\w+)(?:\([^)]*\))?!?:\s*(.+)$/)
-            if (m && found[m[1]]) found[m[1]].push(m[2])
-            else if (!m || !internal.has(m[1])) other.push(title)
+          let notes = `Compatible with Curio ${tag.slice(1)}.\n\n`
+          let any = false
+          for (const dir of dirs) {
+            const m = JSON.parse(fs.readFileSync(`${dir}/plugin.json`, 'utf8'))
+            const prev = prevLockstep || run(['describe', '--tags', '--abbrev=0', '--match', `${dir}-v*`, `${tag}^`])
+            const range = prev ? `${prev}..${tag}` : tag
+            const lines = run(['log', '--no-merges', '--format=%s', range, '--', dir]).split('\n').filter(Boolean)
+            const found = Object.fromEntries(groups.map(([t]) => [t, []]))
+            const other = []
+            for (const title of lines) {
+              const hit = title.match(/^(\w+)(?:\([^)]*\))?!?:\s*(.+)$/)
+              if (hit && found[hit[1]]) found[hit[1]].push(hit[2])
+              else if (!hit || !internal.has(hit[1])) other.push(title)
+            }
+            const parts = []
+            for (const [t, heading] of groups) if (found[t].length) parts.push(`### ${heading}\n\n${found[t].map((s) => `- ${s}`).join('\n')}`)
+            if (other.length) parts.push(`### Other\n\n${other.map((s) => `- ${s}`).join('\n')}`)
+            if (parts.length) {
+              any = true
+              notes += `## ${m.name || dir} (\`${dir}\`)\n\n${parts.join('\n\n')}\n\n`
+            }
           }
-          let notes = ''
-          for (const [t, heading] of groups) if (found[t].length) notes += `## ${heading}\n\n${found[t].map((s) => `- ${s}`).join('\n')}\n\n`
-          if (other.length) notes += `## Other\n\n${other.map((s) => `- ${s}`).join('\n')}\n\n`
-          if (!notes) notes = prev ? 'Maintenance release.\n\n' : 'First release.\n\n'
-          notes += 'Unzip it and choose the folder inside with **Add plugin** in Curio\'s **Settings › Plugins**, or put it in Curio\'s plugins folder.\n'
+          if (!any) notes += 'Maintenance release.\n\n'
+          notes += 'Unzip any plugin archive and choose the folder inside with **Add plugin folder** in Curio\'s **Settings › Plugins**, or copy it into Curio\'s plugins folder.\n'
           fs.writeFileSync('notes.md', notes)
           EOF
           cat notes.md
@@ -81,6 +103,6 @@ jobs:
         uses: softprops/action-gh-release@v3
         with:
           draft: true
-          name: ${{ steps.which.outputs.title }} ${{ steps.which.outputs.version }}
+          name: Curio Plugins ${{ steps.pack.outputs.version }}
           body_path: notes.md
           files: dist/*.zip
