@@ -1,11 +1,11 @@
 <div align="center">
   <img src=".github/logo.svg" alt="Curio logo" width="76" height="76" />
   <h1>Curio Plugins</h1>
-  <p><strong>Official optional plugins for Curio.</strong><br />Ebooks, PDFs &amp; comics reader, interactive 3D model viewer, AI generation metadata &amp; model manager, and yt-dlp / gallery-dl media downloader — built on Curio's public API and plugin pages.</p>
+  <p><strong>Official optional plugins for Curio.</strong><br />Ebooks, PDFs &amp; comics reader, EPUB metadata fetcher &amp; polisher, interactive 3D model viewer, AI generation metadata &amp; model manager, and yt-dlp / gallery-dl media downloader — built on Curio's public API and plugin pages.</p>
 
   <p>
     <img src="https://img.shields.io/badge/license-GPL--3.0-3B9160?style=flat-square" alt="License: GNU GPL v3" />
-    <img src="https://img.shields.io/badge/plugins-4%20official-2b2f36?style=flat-square" alt="4 official plugins" />
+    <img src="https://img.shields.io/badge/plugins-5%20official-2b2f36?style=flat-square" alt="5 official plugins" />
     <img src="https://img.shields.io/badge/Curio-Plugin%20API%20v1-2b2f36?style=flat-square" alt="Curio Plugin API v1" />
   </p>
 
@@ -22,7 +22,7 @@
 
 ## Overview
 
-Each top-level directory in this repository is a standalone plugin for [**Curio**](https://github.com/Erehr/curio). All four are built solely on Curio's public API, declarative `plugin.json` manifest, and sandboxed plugin pages — nothing inside Curio depends on them. Without them, Curio still indexes these files normally with standard thumbnails and built-in properties; enabling a plugin adds rich viewers, custom thumbnailers, metadata extraction, Inspector widgets, search filters, or integrated media downloaders.
+Each top-level directory in this repository is a standalone plugin for [**Curio**](https://github.com/Erehr/curio). All five are built solely on Curio's public API, declarative `plugin.json` manifest, and sandboxed plugin pages — nothing inside Curio depends on them. Without them, Curio still indexes these files normally with standard thumbnails and built-in properties; enabling a plugin adds rich viewers, custom thumbnailers, metadata extraction, Inspector widgets, search filters, or integrated media downloaders.
 
 ---
 
@@ -31,6 +31,7 @@ Each top-level directory in this repository is a standalone plugin for [**Curio*
 | Plugin | Folder | Formats | Highlights |
 |---|---|---|---|
 | **Reader** | [`curio-reader`](curio-reader/) | `epub`, `pdf`, `mobi`, `azw3`, `azw`, `prc`, `fb2`, `fbz`, `cbz`, `cb7` | Full book, PDF & comic viewer, layouts & RTL spreads, bookmarks, reading progress, 15 indexed fields, Reading/Book/Series/Genres Inspector widgets. |
+| **Book Metadata** | [`curio-book-metadata`](curio-book-metadata/) | `epub` | Fetches book metadata and high-resolution covers from Goodreads, Apple Books, Open Library and Google Books with side-by-side diff review, optional EPUB polishing and template renaming. |
 | **3D Models** | [`curio-models`](curio-models/) | `stl`, `3mf`, `obj` (`+ .mtl`), `gltf` (`+ .bin`), `glb`, `ply` | Interactive Three.js viewer & thumbnail renderer, orbit/grid/wireframe/texture controls, triangle/size/unit fields, grouped `Model size (mm)` filter. |
 | **AI Generation** | [`curio-ai-generated`](curio-ai-generated/) | Images (`png`, `jpg`, `webp`, `heic`, `avif`, RAW…) & models (`safetensors`, `sft`, `ckpt`, `gguf`) | Extracts A1111/Forge, ComfyUI & NovelAI prompts/LoRAs, groups model previews & Civitai sidecars, downloads images, posts & models from Civitai, and reverse-searches matching images from a model file. |
 | **Downloader** | [`curio-downloader`](curio-downloader/) | Video, audio & image galleries (`yt-dlp`, `gallery-dl`) | Integrates `yt-dlp` and `gallery-dl` into Curio's **Downloads** window with live progress, per-downloader toggles and embedded quality/format settings. |
@@ -39,6 +40,11 @@ Each top-level directory in this repository is a standalone plugin for [**Curio*
 - **Unified reading experience**: Read EPUB, MOBI, AZW3, FB2, PDF, and CBZ/CB7 comic archives inside Curio's viewer with single-page, double-page spread, continuous scroll, right-to-left (manga) mode, comic page grids, in-book search, table of contents, footnotes, and bookmarks.
 - **Reading tracker & metadata**: Automatically extracts `title`, `author`, `series`, paired `series_index`, `pages`, `words`, `published`, `publisher`, `language`, `isbn`, `identifiers`, and `genre`, plus tracks `read_state`, `read_progress`, and `read_date` per file.
 - **Inspector widgets**: Adds **Reading**, **Book**, **Series**, and **Genres** widgets alongside Curio's built-in metadata.
+
+### Book Metadata (`curio-book-metadata`)
+- **Multi-source lookup & cover picker**: Queries Goodreads, Apple Books, Open Library, Google Books and large Kindle covers for selected EPUBs, with strict/balanced match validation, series page resolution and manual source switching.
+- **Review before applying**: Inspect every proposed field diff and alternate cover side-by-side before updating Curio's Reader fields (`write_fields`) and cover thumbnails.
+- **Optional EPUB polish & rename**: Optionally embeds updated metadata and covers into the EPUB file, cleans Calibre jackets/unused CSS/embedded fonts, upgrades to EPUB 3, and renames files from a template. See [`curio-book-metadata/README.md`](curio-book-metadata/README.md).
 
 ### 3D Models (`curio-models`)
 - **Interactive viewport & thumbnails**: Renders 3D thumbnails automatically and opens an interactive orbit viewer with floor grid, edge/wireframe overlay, texture toggling, lighting/shading presets, and fit-to-view controls.
@@ -63,11 +69,11 @@ Each top-level directory in this repository is a standalone plugin for [**Curio*
 You can install individual plugins directly from a cloned checkout or downloaded release archive:
 
 1. Open **Settings › Plugins** in Curio.
-2. Click **Add plugin folder** and select one of the plugin directories containing `plugin.json` (`curio-reader`, `curio-models`, `curio-ai-generated`, or `curio-downloader`).
+2. Click **Add plugin folder** and select one of the plugin directories containing `plugin.json` (`curio-reader`, `curio-book-metadata`, `curio-models`, `curio-ai-generated`, or `curio-downloader`).
 3. Curio registers the folder, enables the plugin for the active library, and grants its declared permissions.
 4. For existing libraries, expand the plugin row in **Settings › Plugins** and click **Read missing** to extract metadata and generate thumbnails for files already in the library.
 
-Alternatively, copy any plugin directory (`curio-reader/`, `curio-models/`, `curio-ai-generated/`, `curio-downloader/`) into:
+Alternatively, copy any plugin directory (`curio-reader/`, `curio-book-metadata/`, `curio-models/`, `curio-ai-generated/`, `curio-downloader/`) into:
 - **App plugins folder** (available to all libraries): `%APPDATA%\Curio\plugins` (Windows) or `~/.local/share/Curio/plugins` (Linux).
 - **Library plugins folder** (travels with a library): `<Library>.curio/plugins/`.
 
@@ -80,6 +86,7 @@ Every plugin runs inside Curio's sandboxed `plugin://` runtime with only the per
 | Plugin | Permissions requested in `plugin.json` | Network / Exec |
 |---|---|---|
 | `curio-reader` | `metadata.read`, `metadata.write`, `files.read`, `files.write`, `ui` | None |
+| `curio-book-metadata` | `metadata.read`, `metadata.write`, `files.read`, `files.write`, `ui`, `network` | Goodreads, Apple Books, Open Library, Google Books, Amazon covers |
 | `curio-models` | `metadata.read`, `metadata.write`, `files.read`, `ui` | None |
 | `curio-ai-generated` | `library.read`, `files.read`, `files.write`, `metadata.write`, `network`, `cookies`, `ui` | `civitai.com`, `civitai.red`, `civitai.green` |
 | `curio-downloader` | `library.read`, `files.write`, `metadata.write`, `exec`, `cookies` | Runs system `yt-dlp` / `gallery-dl` |
@@ -90,7 +97,7 @@ You can review or restrict any permission per library by expanding the plugin ro
 
 ## Building Plugins
 
-These four plugins also serve as real-world references for Curio's plugin platform — custom viewers, toolbar controls (`viewer_tools` / `viewer_keys`), page thumbnailers, page extractors, companion file grouping, paired custom fields, downloaders, and Inspector widgets. See Curio's [Plugins documentation](https://erehr.github.io/curio/plugins/) for the complete manifest, hooks, and plugin page reference.
+These five plugins also serve as real-world references for Curio's plugin platform — custom viewers, toolbar controls (`viewer_tools` / `viewer_keys`), page thumbnailers, page extractors, companion file grouping, paired custom fields, downloaders, and Inspector widgets. See Curio's [Plugins documentation](https://erehr.github.io/curio/plugins/) for the complete manifest, hooks, and plugin page reference.
 
 ## Related Repositories
 

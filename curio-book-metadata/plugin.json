@@ -1,0 +1,49 @@
+{
+  "id": "curio.book-metadata",
+  "name": "Book Metadata",
+  "version": "1.0.0",
+  "min_curio": "1.2.0",
+  "author": "Curio",
+  "icon": "book-2",
+  "description": "Finds EPUB metadata and large covers on Goodreads, Apple Books, Open Library and Google Books for review, and can clean up the EPUB files.",
+  "permissions": ["metadata.read", "metadata.write", "files.read", "files.write", "ui", "network"],
+  "network": [
+    "www.goodreads.com",
+    "*.gr-assets.com",
+    "images-na.ssl-images-amazon.com",
+    "m.media-amazon.com",
+    "ec2.images-amazon.com",
+    "openlibrary.org",
+    "covers.openlibrary.org",
+    "archive.org",
+    "*.archive.org",
+    "itunes.apple.com",
+    "*.mzstatic.com",
+    "www.googleapis.com",
+    "books.google.com",
+    "books.googleusercontent.com"
+  ],
+  "write_fields": ["title", "author", "series", "series_index", "published", "publisher", "language", "isbn", "identifiers", "genre"],
+  "windows": [
+    {
+      "id": "metadata",
+      "title": "Book Metadata",
+      "page": "index.html",
+      "icon": "book-2",
+      "width": 1240,
+      "height": 780,
+      "multiple": false
+    }
+  ],
+  "actions": [
+    {
+      "id": "fetch",
+      "title": "Fetch book metadata",
+      "icon": "book-2",
+      "where": ["item-menu", "toolbar", "viewer"],
+      "selection": "some",
+      "exts": ["epub"],
+      "opens": "metadata"
+    }
+  ]
+}

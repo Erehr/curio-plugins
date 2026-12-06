@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Book Metadata</title>
+  <link rel="stylesheet" href="/curio/ui/curio.css">
+  <link rel="stylesheet" href="app.css">
+  <script src="/curio/ui/curio.js"></script>
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <div class="tool-page" id="app">
+    <div class="drop-overlay" id="drop-overlay" hidden>Drop EPUB books to add them to the queue</div>
+
+    <div class="tool-page-main">
+      <aside class="tool-page-side">
+        <div class="side-scope">
+          <div class="scope-head">
+            <span class="scope-title">Books</span>
+            <span class="count" id="scope-count">0 EPUBs</span>
+          </div>
+          <p class="scope-hint">Select EPUBs in Curio before opening, drag them onto this window, or add from a folder.</p>
+          <div class="scope-actions">
+            <button type="button" class="btn" id="btn-add-folder">Add from folder…</button>
+          </div>
+        </div>
+
+        <div class="methods" id="sidebar-methods">
+          <div class="method on open" data-method="goodreads">
+            <div class="method-head" data-toggle-open="goodreads">
+              <svg class="method-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 19a9 9 0 0 1 9 0a9 9 0 0 1 9 0"/><path d="M3 6a9 9 0 0 1 9 0a9 9 0 0 1 9 0"/><path d="M3 6v13"/><path d="M12 6v13"/><path d="M21 6v13"/></svg>
+              <span class="method-name">Goodreads</span>
+              <span class="method-sum" id="sum-goodreads">Primary</span>
+              <label class="switch" data-stop><input type="checkbox" id="src-goodreads" checked><span class="switch-track"></span></label>
+            </div>
+            <div class="method-body">
+              <p class="side-hint">Primary source for clean titles, series numbering, genres, descriptions and Kindle ASINs.</p>
+              <label class="tool-check"><input type="checkbox" id="opt-prefer-kindle" checked><span>Prefer Kindle edition &amp; ASIN</span></label>
+              <label class="tool-check"><input type="checkbox" id="opt-resolve-series" checked><span>Check series page for main order</span></label>
+              <div class="opt">
+                <span class="side-label">Publication date</span>
+                <select id="opt-date-mode" class="select">
+                  <option value="earliest">Earliest (first published)</option>
+                  <option value="edition">Kindle / edition date</option>
+                </select>
+              </div>
+              <label class="tool-check"><input type="checkbox" id="opt-strip-noise" checked><span>Filter non-genre shelves (Audiobook, Fiction…)</span></label>
+              <div class="opt-row">
+                <span class="side-label">Max genres</span>
+                <input type="number" id="opt-max-genres" min="1" max="20" value="8" class="num-sm">
+              </div>
+            </div>
+          </div>
+
+          <div class="method on" data-method="kindle_covers">
+            <div class="method-head" data-toggle-open="kindle_covers">
+              <svg class="method-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>
+              <span class="method-name">Kindle Covers</span>
+              <span class="method-sum" id="sum-covers">1600×2560</span>
+              <label class="switch" data-stop><input type="checkbox" id="src-kindle-covers" checked><span class="switch-track"></span></label>
+            </div>
+            <div class="method-body">
+              <p class="side-hint">Large Kindle covers by ASIN. With Polish on, the chosen cover also goes into the EPUB as its cover and first page.</p>
+              <div class="opt">
+                <span class="side-label">Cover size (W × H)</span>
+                <div class="dim-pair">
+                  <input type="number" id="opt-cover-w" min="400" max="4000" value="1600">
+                  <span class="faint">×</span>
+                  <input type="number" id="opt-cover-h" min="400" max="4000" value="2560">
+                </div>
+              </div>
+              <label class="tool-check"><input type="checkbox" id="opt-cover-upscale" checked><span>Enlarge smaller covers to this size</span></label>
+              <label class="tool-check"><input type="checkbox" id="opt-cover-aspect" checked><span>Keep aspect ratio</span></label>
+            </div>
+          </div>
+
+          <div class="method on" data-method="apple_books">
+            <div class="method-head" data-toggle-open="apple_books">
+              <svg class="method-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+              <span class="method-name">Apple Books</span>
+              <span class="method-sum">Backup</span>
+              <label class="switch" data-stop><input type="checkbox" id="src-apple-books" checked><span class="switch-track"></span></label>
+            </div>
+            <div class="method-body">
+              <p class="side-hint">US ebook catalog for switching sources and high-resolution alternate covers.</p>
+            </div>
+          </div>
+
+          <div class="method on" data-method="openlibrary">
+            <div class="method-head" data-toggle-open="openlibrary">
+              <svg class="method-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21h18"/><path d="M5 21V7l7-4 7 4v14"/><path d="M9 21v-8h6v8"/></svg>
+              <span class="method-name">Open Library</span>
+              <span class="method-sum">ISBNs</span>
+              <label class="switch" data-stop><input type="checkbox" id="src-openlibrary" checked><span class="switch-track"></span></label>
+            </div>
+            <div class="method-body">
+              <p class="side-hint">Provides English ISBNs, first publication years and alternate metadata.</p>
+            </div>
+          </div>
+
+          <div class="method" data-method="google_books">
+            <div class="method-head" data-toggle-open="google_books">
+              <svg class="method-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+              <span class="method-name">Google Books</span>
+              <span class="method-sum" id="sum-google">No key</span>
+              <label class="switch" data-stop><input type="checkbox" id="src-google-books"><span class="switch-track"></span></label>
+            </div>
+            <div class="method-body">
+              <p class="side-hint">Optional source for ISBNs and descriptions. Needs an API key to avoid rate limits.</p>
+              <div class="opt">
+                <span class="side-label">Google Books API key</span>
+                <input type="password" id="opt-google-key" placeholder="AIza..." autocomplete="off">
+              </div>
+            </div>
+          </div>
+
+          <div class="method" data-method="polish">
+            <div class="method-head" data-toggle-open="polish">
+              <svg class="method-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M16 18a2 2 0 0 1 2 2a2 2 0 0 1 2 -2a2 2 0 0 1 -2 -2a2 2 0 0 1 -2 2m0 -12a2 2 0 0 1 2 2a2 2 0 0 1 2 -2a2 2 0 0 1 -2 -2a2 2 0 0 1 -2 2m-7 12a6 6 0 0 1 6 -6a6 6 0 0 1 -6 -6a6 6 0 0 1 -6 6a6 6 0 0 1 6 6"/></svg>
+              <span class="method-name">Polish &amp; Clean</span>
+              <span class="method-sum" id="sum-polish">Off</span>
+              <label class="switch" data-stop><input type="checkbox" id="opt-polish-enabled"><span class="switch-track"></span></label>
+            </div>
+            <div class="method-body">
+              <p class="side-hint">Off: Apply updates only Curio's metadata and thumbnails. On: Apply also rewrites the EPUB files; DRM-protected books are left as they are.</p>
+              <label class="tool-check"><input type="checkbox" id="opt-polish-embed-meta" checked><span>Embed metadata into EPUB</span></label>
+              <label class="tool-check"><input type="checkbox" id="opt-polish-embed-cover" checked><span>Embed cover into EPUB</span></label>
+              <hr>
+              <label class="tool-check"><input type="checkbox" id="opt-polish-normalize" checked><span>Normalize HTML &amp; CSS</span></label>
+              <div class="sub-opts" id="polish-norm-sub">
+                <label class="tool-check"><input type="checkbox" id="opt-polish-layout" checked><span>Preserve layout hints</span></label>
+                <label class="tool-check"><input type="checkbox" id="opt-polish-fonts" checked><span>Remove embedded fonts</span></label>
+              </div>
+              <label class="tool-check"><input type="checkbox" id="opt-polish-jacket" checked><span>Remove Calibre book jackets</span></label>
+              <label class="tool-check"><input type="checkbox" id="opt-polish-css" checked><span>Remove unused CSS rules</span></label>
+              <label class="tool-check"><input type="checkbox" id="opt-polish-images" checked><span>Remove image metadata</span></label>
+              <label class="tool-check"><input type="checkbox" id="opt-polish-epub3" checked><span>Upgrade to EPUB 3</span></label>
+            </div>
+          </div>
+
+          <div class="method on" data-method="matching">
+            <div class="method-head" data-toggle-open="matching">
+              <svg class="method-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18"/><path d="m8 7 4-4 4 4"/><path d="m8 17 4 4 4-4"/></svg>
+              <span class="method-name">Matching &amp; Rename</span>
+              <span class="method-sum" id="sum-matching">Strict</span>
+            </div>
+            <div class="method-body">
+              <div class="opt">
+                <span class="side-label">Validation strictness</span>
+                <select id="opt-strictness" class="select">
+                  <option value="strict">Strict (reject weak matches)</option>
+                  <option value="balanced">Balanced</option>
+                </select>
+              </div>
+              <label class="tool-check"><input type="checkbox" id="opt-strip-boilerplate" checked><span>Strip web-serial &amp; librarian notes</span></label>
+              <label class="tool-check"><input type="checkbox" id="opt-ignore-isbn" checked><span>Ignore old print ISBN when searching</span></label>
+              <div class="opt-row">
+                <span class="side-label">Parallel fetches</span>
+                <select id="opt-concurrency" class="select num-sm">
+                  <option value="1">1</option>
+                  <option value="2">2</option>
+                  <option value="3" selected>3</option>
+                  <option value="4">4</option>
+                </select>
+              </div>
+              <hr>
+              <label class="tool-check"><input type="checkbox" id="opt-rename-enabled"><span>Rename files on Apply</span></label>
+              <div class="opt" id="rename-template-wrap" hidden>
+                <span class="side-label">Rename template</span>
+                <input type="text" id="opt-rename-template" value="{author_sort} - {series:|[|}{series_index:0>2s| |] - }{title}">
+                <span class="side-hint" id="rename-side-preview"></span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="side-foot">
+          <button type="button" class="btn primary" id="btn-fetch" disabled>Fetch metadata</button>
+        </div>
+      </aside>
+
+      <main class="tool-page-body">
+        <div class="working" id="working-bar" hidden>
+          <span class="working-text" id="working-text">Working…</span>
+          <div class="progress"><span id="working-fill"></span></div>
+          <button type="button" class="btn small" id="btn-stop">Stop</button>
+        </div>
+
+        <div class="results-bar" id="results-bar" hidden>
+          <div class="seg" id="filter-seg" role="group" aria-label="Filter books">
+            <button type="button" class="seg-btn active" data-filter="all">All</button>
+            <button type="button" class="seg-btn" data-filter="ready">Ready</button>
+            <button type="button" class="seg-btn" data-filter="warnings">Warnings</button>
+            <button type="button" class="seg-btn" data-filter="unmatched">No match</button>
+            <button type="button" class="seg-btn" data-filter="applied">Applied</button>
+          </div>
+          <span class="grow"></span>
+        </div>
+
+        <div class="empty" id="empty-state">
+          <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 19a9 9 0 0 1 9 0a9 9 0 0 1 9 0"/><path d="M3 6a9 9 0 0 1 9 0a9 9 0 0 1 9 0"/><path d="M3 6v13"/><path d="M12 6v13"/><path d="M21 6v13"/></svg>
+          <p>Select EPUB books in Curio before opening, drag EPUBs onto this window, or click <strong>Add from folder…</strong>.</p>
+          <p class="faint">Updates Curio metadata and cover thumbnails without modifying EPUB files unless Polish &amp; Clean is switched on.</p>
+        </div>
+
+        <div class="split" id="split-view" hidden>
+          <div class="book-list-pane wide" id="list-pane">
+            <div class="list-head" id="list-head"></div>
+            <div class="book-list" id="book-list"></div>
+          </div>
+          <div class="detail-pane" id="detail-pane" hidden></div>
+        </div>
+      </main>
+    </div>
+
+    <footer class="tool-page-foot">
+      <span class="grow faint" id="foot-summary"></span>
+      <button type="button" class="btn" id="btn-refetch-one" hidden>Re-fetch book</button>
+      <button type="button" class="btn" id="btn-clear-foot" disabled>Clear</button>
+      <button type="button" class="btn primary" id="btn-apply" disabled>Apply metadata</button>
+    </footer>
+  </div>
+</body>
+</html>
