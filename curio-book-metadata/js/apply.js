@@ -340,8 +340,8 @@ export async function applyBook(book, { draft, coverUrl }, settings) {
       if (!fileHolds && draft.description?.trim() && !book.annotation?.trim()) update.annotation = draft.description.trim()
       if (update.fields || update.annotation) await curio.item.update(update)
     }
-    if (fileReplaced && report?.cover_embedded) await curio.item.refreshThumbnail({ ids: [book.id] })
-    else if (coverBlob) {
+    // PUT replace already invalidates and regenerates the thumbnail from the embedded cover; only set a custom thumbnail otherwise
+    if (coverBlob && !(fileReplaced && report?.cover_embedded)) {
       const { blob } = await scaledJpeg(coverBlob, settings.cover_max_width, settings.cover_max_height, 0.9, settings.cover_upscale, settings.cover_keep_aspect)
       await curio.item.setThumbnail({ ids: [book.id], data: await dataUrl(blob) })
     }
