@@ -8,7 +8,7 @@
   "description": "Reads ebooks, PDFs and comics with covers, metadata, adjustable layouts and bookmarks.",
   "permissions": ["metadata.read", "metadata.write", "files.read", "files.write", "ui"],
   "fields": [
-    { "key": "read_state", "label": "Reading status", "type": "single_select", "options": ["unread", "want", "reading", "finished", "dropped"] },
+    { "key": "read_state", "label": "Reading status", "type": "single_select", "options": ["unread", "want", "reading", "finished", "dropped"], "values": { "unread": { "label": "Not started" }, "want": { "label": "Want to read" }, "reading": { "label": "Reading" }, "finished": { "label": "Finished" }, "dropped": { "label": "Dropped" } } },
     { "key": "read_progress", "label": "Progress (%)", "type": "integer" },
     { "key": "read_date", "label": "Date read", "type": "date" },
     { "key": "pages", "label": "Pages", "type": "integer", "format": "number", "description": "A PDF's or comic's pages; a book's as calibre counted them, its printed pages, or estimated at 1,500 characters of text a page" },
