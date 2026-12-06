@@ -77,7 +77,8 @@
     "widgets": {
       "ai": {
         "generation": "AI generation",
-        "model": "AI model"
+        "model": "AI model",
+        "triggers": "Trigger words"
       }
     },
     "filters": {

@@ -73,7 +73,7 @@
     { "key": "model", "label": "Model", "type": "text", "description": "Checkpoint name" },
     { "key": "model_hash", "label": "Model hash", "type": "text" },
     { "key": "vae", "label": "VAE", "type": "text" },
-    { "key": "lora", "label": "LoRA", "type": "multi_select", "widget": "chips", "description": "LoRA names" },
+    { "key": "lora", "label": "LoRA", "type": "multi_select", "description": "LoRA names" },
     { "key": "lora_strength", "label": "LoRA strength", "type": "float", "description": "One value per LoRA, same order", "pair": "lora" },
     { "key": "sampler", "label": "Sampler", "type": "text" },
     { "key": "scheduler", "label": "Scheduler", "type": "text" },
@@ -110,7 +110,8 @@
   ],
   "widgets": [
     { "id": "ai.generation", "title": "AI generation", "icon": "sparkles", "fields": ["prompt", "negative_prompt", "model", "lora", "lora_strength", "sampler", "scheduler", "steps", "cfg", "seed", "denoise", "vae", "software"], "kinds": ["image", "video"] },
-    { "id": "ai.model", "title": "AI model", "icon": "box-model-2", "fields": ["model_name", "model_type", "base_model", "model_version", "creator", "trigger_words"], "exts": ["safetensors", "sft", "ckpt", "gguf"] }
+    { "id": "ai.model", "title": "AI model", "icon": "box-model-2", "fields": ["model_name", "model_type", "base_model", "model_version", "creator"], "exts": ["safetensors", "sft", "ckpt", "gguf"] },
+    { "id": "ai.triggers", "title": "Trigger words", "icon": "tags", "fields": ["trigger_words"], "exts": ["safetensors", "sft", "ckpt", "gguf"] }
   ],
   "filters": [
     { "id": "ai.any", "label": "AI-generated", "query": "software IS NOT EMPTY" },
