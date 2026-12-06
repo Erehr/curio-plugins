@@ -55,9 +55,9 @@ function pumpThumbs() {
 }
 
 function thumbEl(id, seq, pending) {
-  const fig = Object.assign(document.createElement('figure'), { className: 'curio-thumb' })
+  const fig = Object.assign(document.createElement('figure'), { className: 'thumb' })
   fig.style.width = '40px'
-  const box = Object.assign(document.createElement('div'), { className: 'curio-thumb-box' })
+  const box = Object.assign(document.createElement('div'), { className: 'thumb-box' })
   box.style.height = '40px'
   fig.append(box)
   pending.set(box, { id, box, seq })

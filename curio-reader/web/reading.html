@@ -10,7 +10,7 @@
     body { display: flex; flex-direction: column; gap: calc(0.56rem * var(--g)); padding-bottom: calc(0.84rem * var(--g)); }
     html { overflow-y: auto; }
     .status-group, .date-row { display: flex; align-items: stretch; width: 100%; }
-    .status-group .curio-select-btn { flex: 1; min-width: 0; border-top-right-radius: 0; border-bottom-right-radius: 0; }
+    .status-group .select-btn { flex: 1; min-width: 0; border-top-right-radius: 0; border-bottom-right-radius: 0; }
     .addon-btn {
       flex: none; display: inline-flex; align-items: center; justify-content: center;
       width: var(--control-h); height: var(--control-h); padding: 0;
@@ -46,7 +46,7 @@
 </head>
 <body>
   <div class="status-group">
-    <button type="button" id="status" class="curio-select-btn"></button>
+    <button type="button" id="status" class="select-btn"></button>
     <button type="button" id="reset" class="addon-btn mid" disabled>
       <svg viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"><path d="M3.06 13a9 9 0 1 0 .49-4.087"/><path d="M3 4.001v5h5M11 12a1 1 0 1 0 2 0a1 1 0 1 0-2 0"/></g></svg>
     </button>
@@ -54,8 +54,8 @@
       <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 5v14m-7-7h14"/></svg>
     </button>
   </div>
-  <div id="progress" class="curio-progress" hidden><span id="progress-bar"></span></div>
+  <div id="progress" class="progress" hidden><span id="progress-bar"></span></div>
   <div id="where" class="where" hidden></div>
-  <div id="dates" class="curio-props" hidden></div>
+  <div id="dates" class="props" hidden></div>
 </body>
 </html>
