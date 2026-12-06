@@ -10,6 +10,7 @@
   "fields": [
     { "key": "read_state", "label": "Reading status", "type": "single_select", "options": ["unread", "want", "reading", "finished", "dropped"] },
     { "key": "read_progress", "label": "Progress (%)", "type": "integer" },
+    { "key": "read_date", "label": "Date read", "type": "date" },
     { "key": "pages", "label": "Pages", "type": "integer", "description": "A PDF's or comic's pages; a book's as calibre counted them, its printed pages, or estimated at 1,500 characters of text a page" },
     { "key": "words", "label": "Words", "type": "integer" },
     { "key": "title", "label": "Title", "type": "text", "description": "Title stored in the file" },
@@ -34,7 +35,7 @@
       "fields": ["pages", "words", "title", "author", "series", "series_index", "published", "publisher", "language", "isbn", "identifiers", "genre"] }
   ],
   "formats": [
-    { "exts": ["cbz", "cb7"], "kind": "archive", "viewer": "index.html", "screen": { "id": "reader", "title": "Reader", "icon": "book", "toolbar": ["v.back", "v.count", "v.group", "breadcrumb", "spacer", "place", "side", "bookmark", "search", "grid", "gridStyle", "layout", "look", "v.strip", "nav"], "inspector": ["curio.reader.genres", "curio.reader.book", "curio.reader.series"] } },
+    { "exts": ["cbz", "cb7"], "kind": "archive", "viewer": "index.html", "screen": { "id": "reader", "title": "Reader", "icon": "book", "toolbar": ["v.back", "v.count", "v.group", "breadcrumb", "spacer", "place", "side", "bookmark", "search", "grid", "gridStyle", "layout", "look", "v.strip", "nav"], "inspector": ["curio.reader.genres", "curio.reader.reading", "curio.reader.book", "curio.reader.series"] } },
     { "exts": ["pdf"], "kind": "document", "viewer": "index.html", "thumbnail_page": { "page": "thumb.html", "size": 512 } },
     { "exts": ["epub", "fb2", "fbz", "mobi", "azw3", "azw", "prc"], "kind": "document", "type": "Books", "viewer": "index.html", "thumbnail_page": { "page": "thumb.html", "size": 512 } }
   ],
@@ -71,7 +72,8 @@
   ],
   "widgets": [
     { "id": "curio.reader.genres", "title": "Genres", "icon": "category", "page": "web/genres.html", "height": 48, "selection": "one", "kinds": ["archive", "document"] },
-    { "id": "curio.reader.book", "title": "Book", "icon": "book", "page": "web/widget.html", "height": 260, "selection": "one", "kinds": ["archive", "document"], "exts": ["cbz", "cb7", "pdf", "epub", "fb2", "fbz", "mobi", "azw3", "azw", "prc"] },
+    { "id": "curio.reader.reading", "title": "Reading", "icon": "book-2", "page": "web/reading.html", "height": 96, "selection": "one", "kinds": ["archive", "document"], "exts": ["cbz", "cb7", "pdf", "epub", "fb2", "fbz", "mobi", "azw3", "azw", "prc"] },
+    { "id": "curio.reader.book", "title": "Book", "icon": "book", "page": "web/widget.html", "height": 220, "selection": "one", "kinds": ["archive", "document"], "exts": ["cbz", "cb7", "pdf", "epub", "fb2", "fbz", "mobi", "azw3", "azw", "prc"] },
     { "id": "curio.reader.series", "title": "Series", "icon": "books", "page": "web/series.html", "height": 160, "selection": "one", "kinds": ["archive", "document"] }
   ]
 }

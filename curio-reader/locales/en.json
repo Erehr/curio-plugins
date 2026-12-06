@@ -172,13 +172,17 @@
       "finished": "Completed",
       "dropped": "Dropped"
     },
+    "reading": {
+      "pageOf": "page {page} of {pages}",
+      "startOver": "Start over",
+      "dateRead": "Date read",
+      "addDate": "Add date read",
+      "editDate": "Edit",
+      "removeDate": "Remove",
+      "cancel": "Cancel"
+    },
     "book": {
       "link": "Link",
-      "pageOf": "page {page} of {pages}",
-      "readAgain": "Read again",
-      "resume": "Resume",
-      "read": "Read",
-      "startOver": "Start over",
       "title": "Title",
       "author": "Author",
       "series": "Series",
@@ -198,6 +202,9 @@
       },
       "read_progress": {
         "label": "Progress (%)"
+      },
+      "read_date": {
+        "label": "Date read"
       },
       "pages": {
         "label": "Pages",
@@ -245,6 +252,7 @@
       "curio": {
         "reader": {
           "genres": "Genres",
+          "reading": "Reading",
           "book": "Book",
           "series": "Series"
         }

@@ -1,10 +1,15 @@
-// The Series widget: the other books and comics of the selected one's series, in order, each with how far it was read; a click selects it, a double-click reads it.
+// The Series widget: the other books and comics of the selected one's series, in order, each with its reading status; a click selects it (or switches to it when the viewer is open), a double-click opens it.
 import { onLanguage, ready, t } from './text.js'
 
 const curio = Curio.connect()
 const $ = (id) => document.getElementById(id)
 const LIMIT = 500
 const THUMB_CONCURRENCY = 6
+const STATE_ICONS = {
+  finished: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="m5 12l5 5L20 7"/></svg>',
+  dropped: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0m2.7-6.3l12.6 12.6"/></svg>',
+  want: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M18 7v14l-6-4l-6 4V7a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4"/></svg>',
+}
 
 let current = null
 let shownIds = ''
@@ -62,13 +67,40 @@ function thumbEl(id, seq, pending) {
 
 const quote = (s) => `"${String(s).replace(/["\\]/g, '\\$&')}"`
 
-function stateOf(f) {
-  if (f.read_state === 'finished') return [t('reader.states.finished'), 'finished']
-  if (f.read_state === 'dropped') return [t('reader.states.dropped'), '']
-  if (f.read_state === 'want') return [t('reader.states.want'), '']
+function renderState(el, f) {
+  if (f.read_state === 'finished' || f.read_state === 'dropped' || f.read_state === 'want') {
+    const s = f.read_state
+    const label = t(`reader.states.${s}`)
+    el.className = `state ${s}`
+    el.innerHTML = STATE_ICONS[s]
+    el.title = label
+    el.setAttribute('aria-label', label)
+    return
+  }
   const p = Number(f.read_progress) || 0
-  if (f.read_state === 'reading' || p > 0) return [`${p}%`, 'reading']
-  return ['', '']
+  el.removeAttribute('aria-label')
+  el.title = ''
+  if (f.read_state === 'reading' || p > 0) {
+    el.className = 'state reading'
+    el.textContent = `${p}%`
+  } else {
+    el.className = 'state'
+    el.textContent = ''
+  }
+}
+
+async function pickRow(id) {
+  const open = await curio.viewer.current().catch(() => null)
+  if (open?.id) {
+    if (String(open.id) !== String(id)) curio.viewer.open({ id }).catch(() => {})
+  } else {
+    curio.selection.set({ ids: [id] }).catch(() => {})
+  }
+}
+
+async function openRow(id) {
+  const open = await curio.viewer.current().catch(() => null)
+  if (String(open?.id) !== String(id)) curio.viewer.open({ id }).catch(() => {})
 }
 
 async function show(id) {
@@ -103,9 +135,7 @@ async function show(id) {
       cells.num.textContent = f.series_index != null ? String(Number(f.series_index)) : ''
       cells.title.textContent = f.title || i.name.replace(/\.[^.]+$/, '')
       cells.title.title = i.name
-      const [text, cls] = stateOf(f)
-      cells.state.className = `state ${cls}`
-      cells.state.textContent = text
+      renderState(cells.state, f)
     }
     return mark()
   }
@@ -133,11 +163,11 @@ async function show(id) {
     const num = Object.assign(document.createElement('span'), { className: 'num', textContent: f.series_index != null ? String(Number(f.series_index)) : '' })
     const title = Object.assign(document.createElement('span'), { className: 'title', textContent: f.title || i.name.replace(/\.[^.]+$/, '') })
     title.title = i.name
-    const [text, cls] = stateOf(f)
-    const state = Object.assign(document.createElement('span'), { className: `state ${cls}`, textContent: text })
+    const state = document.createElement('span')
+    renderState(state, f)
     row.append(img, num, title, state)
-    row.addEventListener('click', () => curio.selection.set({ ids: [i.id] }).catch(() => {}))
-    row.addEventListener('dblclick', () => curio.viewer.open({ id: i.id }).catch(() => {}))
+    row.addEventListener('click', () => pickRow(i.id))
+    row.addEventListener('dblclick', () => openRow(i.id))
     rowsById.set(String(i.id), { num, title, state })
     return row
   }))

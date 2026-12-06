@@ -30,15 +30,15 @@ Each top-level directory in this repository is a standalone plugin for [**Curio*
 
 | Plugin | Folder | Formats | Highlights |
 |---|---|---|---|
-| **Reader** | [`curio-reader`](curio-reader/) | `epub`, `pdf`, `mobi`, `azw3`, `azw`, `prc`, `fb2`, `fbz`, `cbz`, `cb7` | Full book, PDF & comic viewer, layouts & RTL spreads, bookmarks, reading progress, 14 indexed fields, Book/Series/Genres Inspector widgets. |
+| **Reader** | [`curio-reader`](curio-reader/) | `epub`, `pdf`, `mobi`, `azw3`, `azw`, `prc`, `fb2`, `fbz`, `cbz`, `cb7` | Full book, PDF & comic viewer, layouts & RTL spreads, bookmarks, reading progress, 15 indexed fields, Reading/Book/Series/Genres Inspector widgets. |
 | **3D Models** | [`curio-models`](curio-models/) | `stl`, `3mf`, `obj` (`+ .mtl`), `gltf` (`+ .bin`), `glb`, `ply` | Interactive Three.js viewer & thumbnail renderer, orbit/grid/wireframe/texture controls, triangle/size/unit fields, grouped `Model size (mm)` filter. |
 | **AI Generation** | [`curio-ai-generated`](curio-ai-generated/) | Images (`png`, `jpg`, `webp`, `heic`, `avif`, RAW…) & models (`safetensors`, `sft`, `ckpt`, `gguf`) | Extracts A1111/Forge, ComfyUI & NovelAI prompts/LoRAs, groups model previews & Civitai sidecars, downloads images, posts & models from Civitai, and reverse-searches matching images from a model file. |
 | **Downloader** | [`curio-downloader`](curio-downloader/) | Video, audio & image galleries (`yt-dlp`, `gallery-dl`) | Integrates `yt-dlp` and `gallery-dl` into Curio's **Downloads** window with live progress, per-downloader toggles and embedded quality/format settings. |
 
 ### Reader (`curio-reader`)
 - **Unified reading experience**: Read EPUB, MOBI, AZW3, FB2, PDF, and CBZ/CB7 comic archives inside Curio's viewer with single-page, double-page spread, continuous scroll, right-to-left (manga) mode, comic page grids, in-book search, table of contents, footnotes, and bookmarks.
-- **Reading tracker & metadata**: Automatically extracts `title`, `author`, `series`, paired `series_index`, `pages`, `words`, `published`, `publisher`, `language`, `isbn`, `identifiers`, and `genre`, plus tracks `read_state` and `read_progress` per file.
-- **Inspector widgets**: Adds **Book**, **Series**, and **Genres** widgets alongside Curio's built-in metadata.
+- **Reading tracker & metadata**: Automatically extracts `title`, `author`, `series`, paired `series_index`, `pages`, `words`, `published`, `publisher`, `language`, `isbn`, `identifiers`, and `genre`, plus tracks `read_state`, `read_progress`, and `read_date` per file.
+- **Inspector widgets**: Adds **Reading**, **Book**, **Series**, and **Genres** widgets alongside Curio's built-in metadata.
 
 ### 3D Models (`curio-models`)
 - **Interactive viewport & thumbnails**: Renders 3D thumbnails automatically and opens an interactive orbit viewer with floor grid, edge/wireframe overlay, texture toggling, lighting/shading presets, and fit-to-view controls.
