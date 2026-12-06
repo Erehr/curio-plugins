@@ -1,8 +1,8 @@
 {
   "id": "curio.downloader",
   "name": "Downloader",
-  "version": "1.0.0",
-  "min_curio": "1.2.0",
+  "version": "1.3.0",
+  "min_curio": "1.3.0",
   "author": "Curio",
   "icon": "world-download",
   "description": "Downloads videos, audio and image galleries directly into Curio using yt-dlp and gallery-dl.",

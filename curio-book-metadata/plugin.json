@@ -1,8 +1,8 @@
 {
   "id": "curio.book-metadata",
   "name": "Book Metadata",
-  "version": "1.0.0",
-  "min_curio": "1.2.0",
+  "version": "1.3.0",
+  "min_curio": "1.3.0",
   "author": "Curio",
   "icon": "book-2",
   "description": "Finds EPUB metadata and large covers on Goodreads, Apple Books, Open Library and Google Books for review, and can clean up the EPUB files.",

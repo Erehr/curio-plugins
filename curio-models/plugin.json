@@ -1,7 +1,8 @@
 {
   "id": "curio.models",
   "name": "3D models",
-  "version": "1.0.0",
+  "version": "1.3.0",
+  "min_curio": "1.3.0",
   "author": "Curio",
   "icon": "cube",
   "description": "Shows STL, 3MF, OBJ, glTF and PLY models with their textures, to turn and zoom, and reads their triangles and size for search and filters.",
