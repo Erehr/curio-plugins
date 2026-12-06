@@ -15,15 +15,19 @@ function capped(s) {
   return new TextDecoder().decode(bytes.subarray(0, MAX_TEXT)).replace(/\uFFFD+$/, '')
 }
 
-const unescape = (s) =>
-  String(s)
-    .replaceAll('&nbsp;', ' ')
-    .replaceAll('&lt;', '<')
-    .replaceAll('&gt;', '>')
-    .replaceAll('&quot;', '"')
-    .replaceAll('&#39;', "'")
-    .replaceAll('&apos;', "'")
-    .replaceAll('&amp;', '&')
+const ENTITY_RE = /&(?:#\d+|#x[0-9a-f]+|[a-z][a-z0-9]{1,31});/i
+
+/** Decodes leftover HTML/XML entities (including numeric ones like `&#x0026;` from double-escaped EPUBs). */
+function unescape(s) {
+  let out = String(s ?? '')
+  for (let i = 0; i < 2 && ENTITY_RE.test(out); i++) {
+    const doc = new DOMParser().parseFromString(`<!doctype html><textarea>${out.replace(/</g, '&lt;')}</textarea>`, 'text/html')
+    const next = doc.querySelector('textarea')?.value ?? out
+    if (next === out) break
+    out = next
+  }
+  return out.replaceAll('\u00a0', ' ')
+}
 
 function plainText(html) {
   if (!html) return ''
@@ -276,24 +280,24 @@ async function readComic(data) {
 
 function applyCommonMeta(m, put, ids) {
   if (!m) return
-  put.text('title', langText(m.title))
+  put.text('title', unescape(langText(m.title)))
   const authors = listOf(m.author)
-    .map(nameOf)
+    .map((a) => unescape(nameOf(a)))
     .flatMap((s) => s.split(/\s*(?:;|&)\s*/))
     .map((s) => s.trim())
     .filter(Boolean)
   const uniqueAuthors = []
   for (const a of authors) if (!uniqueAuthors.some((x) => x.toLowerCase() === a.toLowerCase())) uniqueAuthors.push(a)
   if (uniqueAuthors.length) put.list('author', uniqueAuthors)
-  put.text('publisher', nameOf(m.publisher))
+  put.text('publisher', unescape(nameOf(m.publisher)))
   put.text('published', bookDate(m.published))
   const langs = listOf(m.language).map(langText).map((s) => s.trim()).filter(Boolean)
   if (langs.length) put.text('language', langs[0])
-  const subjects = listOf(m.subject).map(nameOf).flatMap((s) => s.split(';')).map((s) => s.trim()).filter(Boolean)
+  const subjects = listOf(m.subject).map((s) => unescape(nameOf(s))).flatMap((s) => s.split(';')).map((s) => s.trim()).filter(Boolean)
   if (subjects.length) put.list('genre', subjects)
   const series = listOf(m.belongsTo?.series ?? m.belongsTo?.collection).find((s) => nameOf(s))
   if (series) {
-    put.text('series', nameOf(series))
+    put.text('series', unescape(nameOf(series)))
     const pos = Number(series.position)
     if (Number.isFinite(pos)) put.num('series_index', pos)
   }

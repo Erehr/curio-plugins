@@ -1,6 +1,6 @@
 // Reading an EPUB: where its package document is, the metadata it holds, its cover and whether it is encrypted.
 import { curio } from './net.js'
-import { checkAsin, checkIsbn, cleanDescription, normalizeLanguage } from './matching.js'
+import { checkAsin, checkIsbn, cleanDescription, decodeEntities, normalizeLanguage } from './matching.js'
 import { normalizeAuthor, parseFilename } from './naming.js'
 import { describeImage } from './covers.js'
 
@@ -80,20 +80,20 @@ export function readPackage(doc) {
     const t = el.textContent.trim()
     switch (ln(el)) {
       case 'title':
-        if (t && !info.title) info.title = t
+        if (t && !info.title) info.title = decodeEntities(t)
         break
       case 'creator': {
         const role = (attr(el, 'role') || refined(attr(el, 'id'), 'role')).toLowerCase()
-        const n = normalizeAuthor(t)
+        const n = normalizeAuthor(decodeEntities(t))
         if ((!role || role === 'aut') && n && !info.authors.includes(n)) info.authors.push(n)
         break
       }
       case 'description':
         // calibre keeps HTML here; the review form and Curio's notes want text
-        if (t && !info.description) info.description = /<[a-z][^>]*>/i.test(t) ? cleanDescription(t, false) : t
+        if (t && !info.description) info.description = /<[a-z][^>]*>/i.test(t) ? cleanDescription(t, false) : decodeEntities(t)
         break
       case 'publisher':
-        if (t && !info.publisher) info.publisher = t
+        if (t && !info.publisher) info.publisher = decodeEntities(t)
         break
       case 'date': {
         const ev = (attr(el, 'event') || '').toLowerCase()
@@ -105,7 +105,7 @@ export function readPackage(doc) {
         if (t && !info.language) info.language = normalizeLanguage(t)
         break
       case 'subject':
-        for (const part of t.split(';').map((s) => s.trim()).filter(Boolean)) if (!info.genres.some((g) => g.toLowerCase() === part.toLowerCase())) info.genres.push(part)
+        for (const part of decodeEntities(t).split(';').map((s) => s.trim()).filter(Boolean)) if (!info.genres.some((g) => g.toLowerCase() === part.toLowerCase())) info.genres.push(part)
         break
       case 'identifier':
         if (t) readIdentifier(info, (attr(el, 'scheme') || '').trim().toLowerCase(), t)
@@ -115,10 +115,10 @@ export function readPackage(doc) {
         const prop = (attr(el, 'property') || '').trim().toLowerCase()
         const content = (attr(el, 'content') || '').trim()
         if (name === 'cover' && content) coverMeta = content
-        else if (name === 'calibre:series' && content && !info.series) info.series = content
+        else if (name === 'calibre:series' && content && !info.series) info.series = decodeEntities(content)
         else if (name === 'calibre:series_index' && content && info.series_index == null && Number.isFinite(parseFloat(content))) info.series_index = parseFloat(content)
         else if (prop === 'belongs-to-collection' && t && !info.series) {
-          info.series = t
+          info.series = decodeEntities(t)
           const pos = parseFloat(refined(attr(el, 'id'), 'group-position'))
           if (info.series_index == null && Number.isFinite(pos)) info.series_index = pos
         }

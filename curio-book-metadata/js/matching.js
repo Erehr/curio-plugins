@@ -282,11 +282,18 @@ const BOILERPLATE = [
   /^\s*note\s*:\s*(?:this\s+edition|(?:an?\s+)?alternate\s+cover|for\s+an?\s+alternate)[^\n]*\n*/i,
 ]
 
-/** HTML entities decoded with the page's own parser, which knows every named one. */
+const ENTITY_RE = /&(?:#\d+|#x[0-9a-f]+|[a-z][a-z0-9]{1,31});/i
+
+/** HTML entities decoded with the page's own parser, which knows every named and numeric one (up to two passes for double-escaped OPFs). */
 export function decodeEntities(s) {
-  if (!String(s ?? '').includes('&')) return String(s ?? '')
-  const doc = new DOMParser().parseFromString(`<!doctype html><textarea>${String(s).replace(/</g, '&lt;')}</textarea>`, 'text/html')
-  return doc.querySelector('textarea')?.value ?? String(s)
+  let out = String(s ?? '')
+  for (let i = 0; i < 2 && ENTITY_RE.test(out); i++) {
+    const doc = new DOMParser().parseFromString(`<!doctype html><textarea>${out.replace(/</g, '&lt;')}</textarea>`, 'text/html')
+    const next = doc.querySelector('textarea')?.value ?? out
+    if (next === out) break
+    out = next
+  }
+  return out
 }
 
 /** A description as plain text: paragraphs kept, tags and web-serial or librarian notes taken out. */
