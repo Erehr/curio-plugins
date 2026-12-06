@@ -29,11 +29,11 @@
     { "key": "genre", "label": "Genre", "type": "multi_select", "widget": "chips" }
   ],
   "extractors": [
-    { "id": "comics", "version": 1,
+    { "id": "comics", "version": 2,
       "exts": ["cbz", "cb7"],
       "page": "extract.html",
       "fields": ["pages", "title", "author", "series", "series_index", "published", "publisher", "language", "genre"] },
-    { "id": "books", "version": 1,
+    { "id": "books", "version": 2,
       "exts": ["pdf", "epub", "fb2", "fbz", "mobi", "azw3", "azw", "prc"],
       "page": "extract.html",
       "fields": ["pages", "words", "title", "author", "series", "series_index", "published", "publisher", "language", "isbn", "identifiers", "genre"] }

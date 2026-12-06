@@ -208,7 +208,7 @@ function parseComicInfo(xml, put) {
   const n = get('Number')
   if (n && Number.isFinite(Number(n))) put.num('series_index', Number(n))
   const author = ['Writer', 'Penciller', 'Artist'].map(get).find(Boolean)
-  if (author) put.text('author', author)
+  if (author) put.list('author', author.split(','))
   put.text('publisher', get('Publisher'))
   const year = get('Year')
   if (/^\d{4}$/.test(year)) {
@@ -243,7 +243,7 @@ function parseComicBookInfo(comment, put) {
   const credits = Array.isArray(c.credits) ? c.credits : []
   const byRole = (role) => credits.filter((p) => String(p?.role || '').toLowerCase() === role.toLowerCase()).map((p) => p?.person).filter((x) => typeof x === 'string' && x.trim())
   const writers = ['Writer', 'Penciller', 'Artist'].map(byRole).find((w) => w.length) || []
-  if (writers.length) put.text('author', writers.join(', '))
+  if (writers.length) put.list('author', writers)
   put.text('publisher', s('publisher'))
   if (Number.isInteger(c.publicationYear) && c.publicationYear >= 1000 && c.publicationYear < 10000) {
     const m = Number.isInteger(c.publicationMonth) && c.publicationMonth >= 1 && c.publicationMonth <= 12 ? c.publicationMonth : 1
@@ -277,8 +277,14 @@ async function readComic(data) {
 function applyCommonMeta(m, put, ids) {
   if (!m) return
   put.text('title', langText(m.title))
-  const authors = listOf(m.author).map(nameOf).map((s) => s.trim()).filter(Boolean)
-  if (authors.length) put.text('author', authors.join(', '))
+  const authors = listOf(m.author)
+    .map(nameOf)
+    .flatMap((s) => s.split(/\s*(?:;|&)\s*/))
+    .map((s) => s.trim())
+    .filter(Boolean)
+  const uniqueAuthors = []
+  for (const a of authors) if (!uniqueAuthors.some((x) => x.toLowerCase() === a.toLowerCase())) uniqueAuthors.push(a)
+  if (uniqueAuthors.length) put.list('author', uniqueAuthors)
   put.text('publisher', nameOf(m.publisher))
   put.text('published', bookDate(m.published))
   const langs = listOf(m.language).map(langText).map((s) => s.trim()).filter(Boolean)

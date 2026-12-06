@@ -261,7 +261,7 @@ export function fieldsOf(meta) {
     .map((r) => `${r.scheme}:${r.value.trim()}`)
   return {
     title: String(meta.title || '').trim(),
-    author: (meta.authors || []).map(normalizeAuthor).filter(Boolean).join(', '),
+    author: (meta.authors || []).map(normalizeAuthor).filter(Boolean),
     series,
     series_index: series && Number.isFinite(meta.series_index) ? meta.series_index : null,
     published: curioDate(meta.published),
