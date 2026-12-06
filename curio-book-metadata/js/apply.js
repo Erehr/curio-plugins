@@ -107,36 +107,46 @@ async function rewrite(book, draft, coverBlob, settings) {
   }
 
   if (polish.normalize_html) {
-    const docs = new Map()
-    const sheets = []
-    for (const it of pkg.manifest) {
-      if (removeIds.has(it.id)) continue
-      const path = pathOf(it)
-      if (isCss(it)) sheets.push(it)
-      else if (polish.strip_fonts && isFont(it)) {
+    const sheets = pkg.manifest.filter((it) => !removeIds.has(it.id) && isCss(it))
+    // skip re-normalizing books Book Metadata already normalized so preserved classes (.noindent, .space-before) stay intact
+    const alreadyNormalized = sheets.length === 1 && /^normalized-css(?:-\d+)?$/.test(sheets[0].id)
+    if (polish.strip_fonts) {
+      for (const it of pkg.manifest) {
+        if (removeIds.has(it.id) || !isFont(it)) continue
         remove(it)
         report.fonts_removed++
-      } else if (isHtml(it) && !isNav(it) && path !== coverPage && files.has(path)) docs.set(path, parseChapter(textOf(files.get(path))))
-    }
-    const cssPath = freshPath(files, zipPath(opfPath, 'style.css'))
-    const css = await cleanChapters(docs, files, cssPath, polish.preserve_layout, yieldNow)
-    for (const [path, d] of docs) {
-      const text = serializeChapter(d)
-      if (text == null) throw new Error(`${path} couldn't be cleaned into valid XHTML, so the file was left as it is`)
-      files.set(path, bytesOf(text))
-      report.docs_normalized++
-    }
-    for (const it of sheets) remove(it)
-    for (const name of [...files.keys()]) {
-      if (/\.css$/i.test(name)) files.delete(name)
-      else if (polish.strip_fonts && FONT_EXT.test(name)) {
-        files.delete(name)
-        removed.add(name)
       }
     }
-    files.set(cssPath, bytesOf(css))
-    for (const it of pkg.manifest) if (isHtml(it) && !docs.has(pathOf(it))) dropDeadLinks(files, pathOf(it))
-    addItem(pkg, { id: freshId(doc, 'normalized-css'), href: relPath(opfPath, cssPath), mediaType: 'text/css' })
+    if (!alreadyNormalized) {
+      const docs = new Map()
+      for (const it of pkg.manifest) {
+        if (removeIds.has(it.id)) continue
+        const path = pathOf(it)
+        if (isHtml(it) && !isNav(it) && path !== coverPage && files.has(path)) docs.set(path, parseChapter(textOf(files.get(path))))
+      }
+      const nonCss = new Set([...files.keys()].filter((n) => !/\.css$/i.test(n)))
+      const cssPath = freshPath(nonCss, zipPath(opfPath, 'style.css'))
+      const css = await cleanChapters(docs, files, cssPath, polish.preserve_layout, yieldNow)
+      for (const [path, d] of docs) {
+        const text = serializeChapter(d)
+        if (text == null) throw new Error(`${path} couldn't be cleaned into valid XHTML, so the file was left as it is`)
+        files.set(path, bytesOf(text))
+        report.docs_normalized++
+      }
+      for (const it of sheets) remove(it)
+      for (const name of [...files.keys()]) if (/\.css$/i.test(name)) files.delete(name)
+      files.set(cssPath, bytesOf(css))
+      for (const it of pkg.manifest) if (isHtml(it) && !docs.has(pathOf(it))) dropDeadLinks(files, pathOf(it))
+      addItem(pkg, { id: freshId(doc, 'normalized-css'), href: relPath(opfPath, cssPath), mediaType: 'text/css' })
+    }
+    if (polish.strip_fonts) {
+      for (const name of [...files.keys()]) {
+        if (FONT_EXT.test(name)) {
+          files.delete(name)
+          removed.add(name)
+        }
+      }
+    }
   } else if (polish.remove_unused_css) {
     const used = { tags: new Set(), classes: new Set(), ids: new Set() }
     for (const it of pkg.manifest) if (isHtml(it) && files.has(pathOf(it))) collectUsed(parseChapter(textOf(files.get(pathOf(it)))), used)
