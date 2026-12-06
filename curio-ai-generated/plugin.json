@@ -71,7 +71,7 @@
     { "key": "prompt", "label": "Prompt", "type": "text", "widget": "block", "description": "Positive prompt" },
     { "key": "negative_prompt", "label": "Negative prompt", "type": "text", "widget": "block", "description": "Negative prompt" },
     { "key": "model", "label": "Model", "type": "text", "description": "Checkpoint name" },
-    { "key": "model_hash", "label": "Model hash", "type": "text" },
+    { "key": "model_hash", "label": "Model hash", "type": "text", "filter_kind": "none" },
     { "key": "vae", "label": "VAE", "type": "text" },
     { "key": "lora", "label": "LoRA", "type": "multi_select", "description": "LoRA names" },
     { "key": "lora_strength", "label": "LoRA strength", "type": "float", "description": "One value per LoRA, same order", "pair": "lora" },
