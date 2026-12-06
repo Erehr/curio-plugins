@@ -263,6 +263,7 @@ function draftFromCandidate(c, ep) {
     series: c.series || '',
     series_index: c.series_index ?? null,
     published: c.published || '',
+    publisher: c.publisher || ep?.publisher || '',
     language: c.language || ep?.language || '',
     description: c.description || '',
     genres: [...(c.genres || [])],
@@ -282,6 +283,7 @@ function draftFromEpub(ep) {
     series: ep.series || '',
     series_index: ep.series_index ?? null,
     published: ep.published || '',
+    publisher: ep.publisher || '',
     language: ep.language || '',
     description: ep.description || '',
     genres: [...(ep.genres || [])],
@@ -774,9 +776,10 @@ function switchSource(b, sourceKey, candIdx = 0) {
     const c = (b.bySource?.[sourceKey] || [])[candIdx]
     if (c) {
       b.draft = draftFromCandidate(c, b.epub)
-      // Preserve Goodreads/Kindle IDs if switching to a backup source that lacks them
+      // Preserve Goodreads/Kindle IDs and publisher if switching to a backup source that lacks them
       if (!b.draft.identifiers.goodreads && b.primaryRecord?.identifiers?.goodreads) b.draft.identifiers.goodreads = b.primaryRecord.identifiers.goodreads
       if (!b.draft.identifiers.amazon && b.primaryRecord?.identifiers?.amazon) b.draft.identifiers.amazon = b.primaryRecord.identifiers.amazon
+      if (!b.draft.publisher && b.primaryRecord?.publisher) b.draft.publisher = b.primaryRecord.publisher
     }
   }
   renderList()
@@ -792,7 +795,7 @@ function renderDetail() {
   }
   pane.hidden = false
   const ep = b.epub || {}
-  const d = b.draft || draftFromEpub(ep) || { title: '', authors: [], series: '', series_index: null, published: '', language: 'en', description: '', genres: [], identifiers: {} }
+  const d = b.draft || draftFromEpub(ep) || { title: '', authors: [], series: '', series_index: null, published: '', publisher: '', language: 'en', description: '', genres: [], identifiers: {} }
   const cand = activeCandidateOf(b)
   const fieldWarns = (f) => (b.warnings || []).filter((w) => w.field === f)
   const warnBadge = (f) => {
@@ -946,6 +949,14 @@ function renderDetail() {
 
         <div class="form-field span-2">
           <div class="field-head">
+            <span class="field-label">Publisher ${diffDot((d.publisher || '') !== (ep.publisher || ''))}</span>
+            ${ep.publisher && ep.publisher !== (d.publisher || '') ? `<span class="field-orig" title="${esc(ep.publisher)}">Was: ${esc(ep.publisher)}</span>` : ''}
+          </div>
+          <input type="text" id="ed-publisher" value="${esc(d.publisher || '')}" placeholder="Publisher">
+        </div>
+
+        <div class="form-field span-2">
+          <div class="field-head">
             <span class="field-label">Identifiers ${warnBadge('identifiers')}</span>
             ${polishTouchesFile() && state.settings.polish.embed_metadata && (ep.raw_identifiers || []).some((x) => x.scheme === 'mobi-asin') && asinId !== (ep.identifiers?.amazon || '') ? '<span class="field-orig">Replaces mobi-asin in the file</span>' : ''}
           </div>
@@ -1093,6 +1104,7 @@ function renderDetail() {
     renderList()
   })
   onEdit('ed-published', (dr, v) => { dr.published = v.trim() })
+  onEdit('ed-publisher', (dr, v) => { dr.publisher = v.trim() })
   onEdit('ed-language', (dr, v) => { dr.language = v.trim() })
   onEdit('ed-id-gr', (dr, v) => {
     dr.identifiers.goodreads = v.replace(/\D/g, '')

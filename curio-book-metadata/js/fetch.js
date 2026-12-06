@@ -47,6 +47,7 @@ export async function fetchBook(book, settings, { sources, text } = {}) {
       if (isbn) primary.identifiers.isbn = isbn
     }
     if (!primary.identifiers.amazon && epub.identifiers.amazon) primary.identifiers.amazon = epub.identifiers.amazon
+    if (!primary.publisher) primary.publisher = others.find((c) => c.publisher)?.publisher || ''
     if (!primary.description) primary.description = others.find((c) => c.description)?.description || ''
   }
   const pool = [primary, ...ORDER.flatMap((s) => (bySource[s] || []).slice(0, 2))].filter(Boolean)

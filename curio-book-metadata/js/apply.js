@@ -265,6 +265,7 @@ export function fieldsOf(meta) {
     series,
     series_index: series && Number.isFinite(meta.series_index) ? meta.series_index : null,
     published: curioDate(meta.published),
+    publisher: String(meta.publisher || '').trim(),
     language: normalizeLanguage(meta.language),
     isbn,
     identifiers: [isbn && `isbn:${isbn}`, asin && `amazon:${asin}`, gr && `goodreads:${gr}`, ...extra].filter(Boolean).join(', '),
@@ -272,7 +273,7 @@ export function fieldsOf(meta) {
   }
 }
 
-const LABELS = { title: 'title', author: 'authors', series: 'series', series_index: 'number in series', published: 'publication date', language: 'language', isbn: 'ISBN', identifiers: 'identifiers', genre: 'genres' }
+const LABELS = { title: 'title', author: 'authors', series: 'series', series_index: 'number in series', published: 'publication date', publisher: 'publisher', language: 'language', isbn: 'ISBN', identifiers: 'identifiers', genre: 'genres' }
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
 const blank = (v) => v == null || v === '' || (Array.isArray(v) && !v.length)
 

@@ -1,4 +1,4 @@
-// Editing a package document in place: only what changed is touched, so publisher, contributors, rights and anything this plugin doesn't know stay as the book had them.
+// Editing a package document in place: only what changed is touched, so contributors, rights and anything this plugin doesn't know stay as the book had them.
 import { NS, attr, kids, ln, xmlDoc } from './epub.js'
 import { checkAsin, checkIsbn, normalizeLanguage } from './matching.js'
 import { authorSortOne, formatSeriesIndex, normalizeAuthor } from './naming.js'
@@ -129,6 +129,9 @@ export function embedMetadata(pkg, draft, original, epub3, keepUniqueId = false)
 
   const description = (draft.description || '').trim()
   if (description && description !== (original.description || '').trim()) setDc('description', description)
+
+  const publisher = (draft.publisher || '').trim()
+  if (publisher && publisher !== (original.publisher || '').trim()) setDc('publisher', publisher)
 
   const published = (draft.published || '').trim()
   if (published && published !== (original.published || '')) {

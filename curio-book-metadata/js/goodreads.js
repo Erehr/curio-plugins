@@ -1,6 +1,6 @@
 // Goodreads: search by its autocomplete, a book's details from its page's Next.js data, the Kindle edition from the work's editions and the main order from the series page.
 import { getText, nap } from './net.js'
-import { checkAsin, checkIsbn, cleanDescription, filterGenres, fold, normalizeLanguage, scoreCandidate, stripSubtitle, stripTitleNoise } from './matching.js'
+import { checkAsin, checkIsbn, cleanDescription, decodeEntities, filterGenres, fold, normalizeLanguage, scoreCandidate, stripSubtitle, stripTitleNoise } from './matching.js'
 import { normalizeAuthor } from './naming.js'
 
 const BASE = 'https://www.goodreads.com'
@@ -197,7 +197,7 @@ export async function bookDetails(bookId, settings) {
   let isKindle = /kindle/i.test(format)
   let asin = checkAsin(details.asin)
   let isbn = checkIsbn(details.isbn13) || checkIsbn(details.isbn)
-  let publisher = str(details.publisher).trim()
+  let publisher = decodeEntities(str(details.publisher).trim())
   const language = normalizeLanguage(details.language?.name || '')
   const editionPub = isoFromMs(details.publicationTime)
   const firstPub = isoFromMs(workDetails.publicationTime)
