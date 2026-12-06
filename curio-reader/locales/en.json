@@ -182,15 +182,7 @@
       "cancel": "Cancel"
     },
     "book": {
-      "link": "Link",
-      "title": "Title",
-      "author": "Author",
-      "series": "Series",
-      "pages": "Pages",
-      "words": "Words",
-      "published": "Published",
-      "publisher": "Publisher",
-      "language": "Language"
+      "series": "Series"
     }
   },
   "manifest": {

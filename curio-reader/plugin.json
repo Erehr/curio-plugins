@@ -11,17 +11,21 @@
     { "key": "read_state", "label": "Reading status", "type": "single_select", "options": ["unread", "want", "reading", "finished", "dropped"] },
     { "key": "read_progress", "label": "Progress (%)", "type": "integer" },
     { "key": "read_date", "label": "Date read", "type": "date" },
-    { "key": "pages", "label": "Pages", "type": "integer", "description": "A PDF's or comic's pages; a book's as calibre counted them, its printed pages, or estimated at 1,500 characters of text a page" },
-    { "key": "words", "label": "Words", "type": "integer" },
-    { "key": "title", "label": "Title", "type": "text", "description": "Title stored in the file" },
+    { "key": "pages", "label": "Pages", "type": "integer", "format": "number", "description": "A PDF's or comic's pages; a book's as calibre counted them, its printed pages, or estimated at 1,500 characters of text a page" },
+    { "key": "words", "label": "Words", "type": "integer", "format": "number" },
+    { "key": "title", "label": "Title", "type": "text", "filter_kind": "text", "description": "Title stored in the file" },
     { "key": "author", "label": "Author", "type": "text", "description": "Writers, in the order the book names them" },
     { "key": "series", "label": "Series", "type": "text" },
     { "key": "series_index", "label": "Number in series", "type": "float", "pair": "series" },
-    { "key": "published", "label": "Published", "type": "date" },
+    { "key": "published", "label": "Published", "type": "date", "format": "year-date" },
     { "key": "publisher", "label": "Publisher", "type": "text" },
-    { "key": "language", "label": "Language", "type": "text", "description": "Language code, such as en" },
-    { "key": "isbn", "label": "ISBN", "type": "text" },
-    { "key": "identifiers", "label": "Identifiers", "type": "text", "description": "Such as isbn:9780140328721 or goodreads:4981" },
+    { "key": "language", "label": "Language", "type": "text", "format": "language", "description": "Language code, such as en" },
+    { "key": "isbn", "label": "ISBN", "type": "text", "filter_kind": "none", "link": "https://www.worldcat.org/isbn/{value}" },
+    { "key": "identifiers", "label": "Identifiers", "type": "text", "filter_kind": "none", "description": "Such as isbn:9780140328721 or goodreads:4981", "links": {
+      "isbn": { "label": "ISBN", "url": "https://www.worldcat.org/isbn/{value}" },
+      "amazon": { "label": "Amazon", "url": "https://www.amazon.com/dp/{value}" },
+      "goodreads": { "label": "Goodreads", "url": "https://www.goodreads.com/book/show/{value}" }
+    } },
     { "key": "genre", "label": "Genre", "type": "multi_select", "widget": "chips" }
   ],
   "extractors": [
@@ -71,9 +75,9 @@
     { "id": "theme", "title": "Next theme", "key": "K" }
   ],
   "widgets": [
-    { "id": "curio.reader.genres", "title": "Genres", "icon": "category", "page": "web/genres.html", "height": 48, "selection": "one", "kinds": ["archive", "document"] },
+    { "id": "curio.reader.genres", "title": "Genres", "icon": "category", "fields": ["genre"], "kinds": ["archive", "document"] },
     { "id": "curio.reader.reading", "title": "Reading", "icon": "book-2", "page": "web/reading.html", "height": 96, "selection": "one", "kinds": ["archive", "document"], "exts": ["cbz", "cb7", "pdf", "epub", "fb2", "fbz", "mobi", "azw3", "azw", "prc"] },
-    { "id": "curio.reader.book", "title": "Book", "icon": "book", "page": "web/widget.html", "height": 220, "selection": "one", "kinds": ["archive", "document"], "exts": ["cbz", "cb7", "pdf", "epub", "fb2", "fbz", "mobi", "azw3", "azw", "prc"] },
+    { "id": "curio.reader.book", "title": "Book", "icon": "book", "fields": ["title", "author", "series", "series_index", "pages", "words", "published", "publisher", "language", "identifiers"], "kinds": ["archive", "document"], "exts": ["cbz", "cb7", "pdf", "epub", "fb2", "fbz", "mobi", "azw3", "azw", "prc"] },
     { "id": "curio.reader.series", "title": "Series", "icon": "books", "page": "web/series.html", "height": 160, "selection": "one", "kinds": ["archive", "document"] }
   ]
 }
