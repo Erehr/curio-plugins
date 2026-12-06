@@ -256,18 +256,40 @@ export class Books {
     if (!r) return
     const v = this.view_()
     const s = this.shell.settings()
-    r.setAttribute('flow', v.flow === 'scrolled' ? 'scrolled' : 'paginated')
+    const scrolled = v.flow === 'scrolled'
+    r.setAttribute('flow', scrolled ? 'scrolled' : 'paginated')
     // the text takes a share of the view's width; explicit Double always uses two columns where the view fits them
     const hostW = Math.max(1, this.host.clientWidth)
-    const width = hostW * Math.min(100, Math.max(20, s.bookPageWidth || 100)) / 100
-    const columns = v.flow !== 'scrolled' && (v.columns === 'two' ? hostW >= 480 : v.columns !== 'one' && width >= TWO_COLUMNS_PX) ? 2 : 1
+    const share = Math.min(100, Math.max(20, s.bookPageWidth || 100)) / 100
+    const margin = Math.max(0, Number(s.bookMargin) || 0)
+    const width = hostW * share
+    const columns = !scrolled && (v.columns === 'two' ? hostW >= 480 : v.columns !== 'one' && width >= TWO_COLUMNS_PX) ? 2 : 1
+    // keep the outer left and right edges driven strictly by Page width and Margins, independent of Column gap
+    const textW = Math.max(120, Math.floor(Math.max(120, hostW - 2 * margin) * share))
+    const vertical = !!r.shadowRoot?.querySelector('.vertical')
+    const spread = columns > 1 && !vertical
+    const gapPx = spread ? Math.max(16, Math.min(Math.floor(textW * 0.35), Math.round(textW * Math.max(GAPS[0], s.bookGap) / 100))) : 0
+    // CSS multi-column pagination adds half the column gap as outer side padding; overhang that blank padding when it exceeds the chosen outer margin
+    const overhang = spread ? Math.max(0, Math.ceil((textW + gapPx - hostW) / 2)) : 0
+    const viewEl = this.view.node ?? this.view
+    viewEl.style.left = overhang ? `${-overhang}px` : ''
+    viewEl.style.right = overhang ? `${-overhang}px` : ''
+    viewEl.style.width = overhang ? 'auto' : ''
     r.setAttribute('max-column-count', String(columns))
-    r.setAttribute('max-inline-size', `${Math.floor(width / columns)}px`)
     if (columns > 1 && v.cover) r.setAttribute('separate-covers', '')
     else r.removeAttribute('separate-covers')
-    r.setAttribute('gap', `${Math.max(GAPS[0], s.bookGap)}%`)
-    for (const side of ['top', 'bottom']) r.setAttribute(`margin-${side}`, `${s.bookMargin}px`)
-    for (const side of ['left', 'right']) r.setAttribute(`margin-${side}`, `${Math.round(s.bookMargin / 2)}px`)
+    for (const side of ['top', 'bottom']) r.setAttribute(`margin-${side}`, `${margin}px`)
+    if (spread) {
+      r.setAttribute('gap', '0%')
+      r.setAttribute('column-gap', `${gapPx}px`)
+      for (const side of ['left', 'right']) r.setAttribute(`margin-${side}`, '0px')
+      r.setAttribute('max-inline-size', `${Math.floor(textW / 2)}px`)
+    } else {
+      r.removeAttribute('column-gap')
+      r.setAttribute('gap', '0%')
+      for (const side of ['left', 'right']) r.setAttribute(`margin-${side}`, `${margin}px`)
+      r.setAttribute('max-inline-size', `${scrolled ? textW : Math.max(120, textW - margin)}px`)
+    }
   }
 
   dark() {
