@@ -150,6 +150,7 @@ async function rewrite(book, draft, coverBlob, settings) {
     }
   }
   pruneEncryption(files, new Set([...removed].filter((p) => obfuscated.has(p))))
+  const keepUniqueId = [...obfuscated].some((p) => !removed.has(p))
 
   if (coverBlob && polish.embed_cover) {
     const { blob, width, height } = await scaledJpeg(coverBlob, settings.cover_max_width, settings.cover_max_height, 0.92, settings.cover_upscale, settings.cover_keep_aspect)
@@ -197,10 +198,10 @@ async function rewrite(book, draft, coverBlob, settings) {
     }
   }
 
-  if (draft && polish.embed_metadata) report.metadata_embedded = embedMetadata(pkg, draft, pkg.info, epub3)
+  if (draft && polish.embed_metadata) report.metadata_embedded = embedMetadata(pkg, draft, pkg.info, epub3, keepUniqueId)
 
   if (upgrade) {
-    upgradeToEpub3(pkg)
+    upgradeToEpub3(pkg, keepUniqueId)
     for (const it of pkg.manifest) {
       if (!removeIds.has(it.id) && isHtml(it) && files.has(pathOf(it)) && /<(?:\w+:)?svg[\s>]/.test(textOf(files.get(pathOf(it))))) setProperty(it.el, 'svg', true)
     }

@@ -885,22 +885,26 @@ class Resources {
                 href: resolveHref(href),
             }))
 
+        const isImageItem = item => item?.mediaType?.startsWith('image')
         const coverMeta = $$$(opf, 'meta')
             .find(filterAttribute('name', 'cover'))
             ?.getAttribute('content')
-        this.cover = this.getItemByProperty('cover-image')
+        const metaItem = this.getItemByID(coverMeta)
+            ?? (coverMeta ? this.getItemByHref(resolveHref(coverMeta).split('#')[0]) : null)
+        const guideHref = this.guide?.find(ref => ref.type.includes('cover'))?.href?.split('#')[0]
+        const guideItem = guideHref ? this.getItemByHref(guideHref) : null
+        const propCover = this.getItemByProperty('cover-image')
+        this.cover = (isImageItem(propCover) ? propCover : null)
             // EPUB 2 compat; some producers put the image's href in `content`
             // instead of its manifest id
-            ?? this.getItemByID(coverMeta)
-            ?? (coverMeta ? this.getItemByHref(resolveHref(coverMeta)) : null)
-            ?? this.manifest.find(item => item.id === 'cover'
-                && item.mediaType.startsWith('image'))
-            ?? this.manifest.find(item => item.href.includes('cover')
-                && item.mediaType.startsWith('image'))
-            ?? this.getItemByHref(this.guide
-                ?.find(ref => ref.type.includes('cover'))?.href)
-            // last resort: first image in manifest
-            ?? this.manifest.find(item => item.mediaType.startsWith('image'))
+            ?? (isImageItem(metaItem) ? metaItem : null)
+            ?? this.manifest.find(item => /^cover(?:[-_]?image)?$/i.test(item.id)
+                && isImageItem(item))
+            ?? this.manifest.find(item => item.href.toLowerCase().includes('cover')
+                && isImageItem(item))
+            ?? (isImageItem(guideItem) ? guideItem : null)
+        // when <meta name="cover"> or <guide type="cover"> points at an XHTML cover page instead of an image
+        this.coverPage = (!this.cover && [metaItem, guideItem].find(item => [MIME.XHTML, MIME.HTML].includes(item?.mediaType))) || null
 
         this.cfis = CFI.fromElements($$itemref)
     }
@@ -1437,15 +1441,38 @@ ${doc.querySelector('parsererror').innerText}`)
         const cover = this.resources?.cover
         if (cover?.href) return new Blob([await this.loadBlob(cover.href)],
             { type: cover.mediaType })
-        // Fall back to a cover-named container entry. Some EPUBs ship the
-        // cover image without ever declaring it (no `cover-image` property,
-        // no `<meta name="cover">` target, no manifest item), which leaves
-        // every manifest-driven lookup above empty even though the image is
-        // sitting right there in the zip.
+        // If cover metadata or guide points to an XHTML cover page, extract the image it displays.
+        const page = this.resources?.coverPage
+        if (page?.href) {
+            const str = await this.loadText(page.href)
+            if (str) {
+                const { doc } = parseContentDocument(this.parser, str, page.mediaType)
+                const img = doc.querySelector('img[src]')
+                const svgImg = !img ? doc.querySelector('image') : null
+                const src = img?.getAttribute('src')
+                    || svgImg?.getAttribute('href')
+                    || svgImg?.getAttributeNS(NS.XLINK, 'href')
+                if (src && !isExternal(src)) {
+                    const href = resolveURL(src.split('#')[0], page.href)
+                    const item = this.resources.getItemByHref(href)
+                    const type = item?.mediaType?.startsWith('image') ? item.mediaType : getImageMediaType(href)
+                    if (type) {
+                        const blob = await this.loadBlob(href)
+                        if (blob) return new Blob([blob], { type })
+                    }
+                }
+            }
+        }
+        // Fall back to a cover-named container entry, then first manifest image.
         const href = findUndeclaredCover(this.entries.keys())
-        if (!href) return null
-        const blob = await this.loadBlob(href)
-        return blob ? new Blob([blob], { type: getImageMediaType(href) }) : null
+        if (href) {
+            const blob = await this.loadBlob(href)
+            if (blob) return new Blob([blob], { type: getImageMediaType(href) })
+        }
+        const first = this.resources?.manifest.find(item => item.mediaType?.startsWith('image'))
+        if (first?.href) return new Blob([await this.loadBlob(first.href)],
+            { type: first.mediaType })
+        return null
     }
     async getCalibreBookmarks() {
         const txt = await this.loadText('META-INF/calibre_bookmarks.txt')

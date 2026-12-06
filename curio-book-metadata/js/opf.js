@@ -77,13 +77,15 @@ function identifierKind(el) {
   return kind
 }
 
+const opfAttr = (el, local) => [...el.attributes].find((a) => (a.namespaceURI === NS.opf || a.name.startsWith('opf:')) && a.localName.split(':').pop() === local)
+
 const sameList = (a, b) => (a || []).join('\u0001') === (b || []).join('\u0001')
 
 /**
  * Writes the fields of `draft` that differ from what the book said (`original`) into its metadata; answers whether anything changed.
- * The unique identifier is never touched, so fonts obfuscated with it stay readable.
+ * When `keepUniqueId` is true (obfuscated fonts still depend on it), the unique identifier element is left untouched.
  */
-export function embedMetadata(pkg, draft, original, epub3) {
+export function embedMetadata(pkg, draft, original, epub3, keepUniqueId = false) {
   const md = pkg.metadata
   if (!md) return false
   let changed = false
@@ -157,14 +159,32 @@ export function embedMetadata(pkg, draft, original, epub3) {
   const was = original.identifiers || {}
   const wanted = { isbn: checkIsbn(ids.isbn) || '', amazon: checkAsin(ids.amazon) || '', goodreads: String(ids.goodreads || '').replace(/\D/g, '') }
   for (const kind of ['isbn', 'amazon', 'goodreads']) {
-    if (wanted[kind] === (was[kind] || '')) continue
-    const own = kids(md, 'identifier').filter((el) => attr(el, 'id') !== pkg.uniqueId)
-    for (const el of own) if (identifierKind(el) === kind || (kind === 'amazon' && identifierKind(el) === 'mobi-asin')) drop(el)
-    if (wanted[kind]) {
-      const value = epub3 ? (kind === 'isbn' ? `urn:isbn:${wanted[kind]}` : `${kind}:${wanted[kind]}`) : wanted[kind]
-      const el = dcEl(md, 'identifier', value)
-      if (!epub3) el.setAttributeNS(NS.opf, 'opf:scheme', kind.toUpperCase())
-      place(md, el)
+    const matching = kids(md, 'identifier').filter((el) => identifierKind(el) === kind || (kind === 'amazon' && identifierKind(el) === 'mobi-asin'))
+    if (wanted[kind] === (was[kind] || '') && matching.length <= 1) continue
+    const uniqueEl = matching.find((el) => attr(el, 'id') === pkg.uniqueId) || null
+    for (const el of matching) if (el !== uniqueEl) drop(el)
+    const value = wanted[kind] ? (epub3 ? (kind === 'isbn' ? `urn:isbn:${wanted[kind]}` : `${kind}:${wanted[kind]}`) : wanted[kind]) : ''
+    if (uniqueEl && !keepUniqueId) {
+      const oldScheme = opfAttr(uniqueEl, 'scheme')
+      if (oldScheme) uniqueEl.removeAttributeNode(oldScheme)
+      uniqueEl.removeAttribute('scheme')
+      if (value) {
+        uniqueEl.textContent = value
+        if (!epub3) uniqueEl.setAttributeNS(NS.opf, 'opf:scheme', kind.toUpperCase())
+      } else {
+        // <package unique-identifier> must keep pointing at an existing <dc:identifier>; swap cleared ids to a UUID
+        const uuid = typeof crypto?.randomUUID === 'function' ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`
+        uniqueEl.textContent = `urn:uuid:${uuid}`
+        if (!epub3) uniqueEl.setAttributeNS(NS.opf, 'opf:scheme', 'UUID')
+      }
+    } else if (value) {
+      const uniqueValue = uniqueEl ? uniqueEl.textContent.trim() : ''
+      const sameAsUnique = uniqueEl && (kind === 'isbn' ? checkIsbn(uniqueValue) === wanted[kind] : kind === 'amazon' ? checkAsin(uniqueValue.replace(/^[^:]+:/, '')) === wanted[kind] : uniqueValue.replace(/\D/g, '') === wanted[kind])
+      if (!sameAsUnique) {
+        const el = dcEl(md, 'identifier', value)
+        if (!epub3) el.setAttributeNS(NS.opf, 'opf:scheme', kind.toUpperCase())
+        place(md, el)
+      }
     }
     changed = true
   }
@@ -276,12 +296,11 @@ export function setGuideCover(pkg, href) {
 }
 
 /** Version 3.0, with the EPUB 2 attributes EPUB 3 doesn't allow turned into refinements or prefixes. */
-export function upgradeToEpub3(pkg) {
+export function upgradeToEpub3(pkg, keepUniqueId = false) {
   const doc = pkg.doc
   doc.documentElement.setAttribute('version', '3.0')
   const md = pkg.metadata
   if (!md) return
-  const opfAttr = (el, local) => [...el.attributes].find((a) => (a.namespaceURI === NS.opf || a.name.startsWith('opf:')) && a.localName.split(':').pop() === local)
   for (const el of [...kids(md, 'creator'), ...kids(md, 'contributor')]) {
     const role = opfAttr(el, 'role')
     const fileAs = opfAttr(el, 'file-as')
@@ -311,7 +330,7 @@ export function upgradeToEpub3(pkg) {
     const s = scheme.value.trim().toLowerCase()
     const v = el.textContent.trim()
     el.removeAttributeNode(scheme)
-    if (attr(el, 'id') === pkg.uniqueId || /^[a-z][a-z0-9_-]*:/i.test(v)) continue
+    if ((keepUniqueId && attr(el, 'id') === pkg.uniqueId) || /^[a-z][a-z0-9_-]*:/i.test(v)) continue
     el.textContent = s === 'isbn' ? `urn:isbn:${v}` : s === 'uuid' ? `urn:uuid:${v}` : `${s}:${v}`
   }
   const dates = kids(md, 'date')
