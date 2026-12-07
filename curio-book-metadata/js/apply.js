@@ -260,7 +260,7 @@ function curioDate(raw) {
 }
 
 /** Curio's fields as Reader would read them from a book with this metadata. */
-export function fieldsOf(meta) {
+export function fieldsOf(meta, normalize = true) {
   const ids = meta.identifiers || {}
   const isbn = checkIsbn(ids.isbn) || ''
   const asin = checkAsin(ids.amazon) || ''
@@ -271,7 +271,7 @@ export function fieldsOf(meta) {
     .map((r) => `${r.scheme}:${r.value.trim()}`)
   return {
     title: String(meta.title || '').trim(),
-    author: (meta.authors || []).map(normalizeAuthor).filter(Boolean),
+    author: (meta.authors || []).map((a) => (normalize ? normalizeAuthor(a) : String(a || '').trim())).filter(Boolean),
     series,
     series_index: series && Number.isFinite(meta.series_index) ? meta.series_index : null,
     published: curioDate(meta.published),
@@ -292,8 +292,8 @@ const blank = (v) => v == null || v === '' || (Array.isArray(v) && !v.length)
  * When the file now holds the change, a field is cleared instead (null), and Reader reads it from the new file.
  */
 export function curioChanges(draft, epub, fileHolds) {
-  const want = fieldsOf(draft)
-  const had = fieldsOf(epub)
+  const want = fieldsOf(draft, true)
+  const had = fieldsOf(epub, false)
   const fields = {}
   const kept = []
   for (const k of Object.keys(want)) {

@@ -98,18 +98,21 @@ export function embedMetadata(pkg, draft, original, epub3, keepUniqueId = false)
   }
 
   const title = (draft.title || '').trim()
-  if (title && title !== (original.title || '')) {
+  const rawTitle = (first('title')?.textContent || '').trim()
+  if (title && title !== rawTitle) {
     setDc('title', title)
     // calibre's sort form of the old title would sort the book by it; calibre makes it again when it is missing
     for (const m of kids(md, 'meta')) if ((attr(m, 'name') || '').toLowerCase() === 'calibre:title_sort') drop(m)
   }
 
   const authors = (draft.authors || []).map(normalizeAuthor).filter(Boolean)
-  if (authors.length && !sameList(authors, original.authors)) {
-    const old = kids(md, 'creator').filter((c) => ['', 'aut'].includes(roleOf(md, c)))
-    const doomed = new Set(old.flatMap((c) => [c, ...refinesOf(md, attr(c, 'id'))]))
-    const anchor = old.length ? nextKept(old[0], doomed) : first('title')?.nextElementSibling || null
+  const oldCreators = kids(md, 'creator').filter((c) => ['', 'aut'].includes(roleOf(md, c)))
+  const rawAuthors = oldCreators.map((c) => c.textContent.trim()).filter(Boolean)
+  if (authors.length && !sameList(authors, rawAuthors)) {
+    const doomed = new Set(oldCreators.flatMap((c) => [c, ...refinesOf(md, attr(c, 'id'))]))
+    const anchor = oldCreators.length ? nextKept(oldCreators[0], doomed) : first('title')?.nextElementSibling || null
     for (const d of doomed) drop(d)
+    for (const m of kids(md, 'meta')) if ((attr(m, 'name') || '').toLowerCase() === 'calibre:author_link_map') drop(m)
     for (const name of authors) {
       const el = dcEl(md, 'creator', name)
       if (epub3) {
@@ -131,7 +134,8 @@ export function embedMetadata(pkg, draft, original, epub3, keepUniqueId = false)
   if (description && description !== (original.description || '').trim()) setDc('description', description)
 
   const publisher = (draft.publisher || '').trim()
-  if (publisher && publisher !== (original.publisher || '').trim()) setDc('publisher', publisher)
+  const rawPublisher = (first('publisher')?.textContent || '').trim()
+  if (publisher && publisher !== rawPublisher) setDc('publisher', publisher)
 
   const published = (draft.published || '').trim()
   if (published && published !== (original.published || '')) {
@@ -150,10 +154,11 @@ export function embedMetadata(pkg, draft, original, epub3, keepUniqueId = false)
   if (language && language !== normalizeLanguage(original.language)) setDc('language', language)
 
   const genres = (draft.genres || []).map((g) => g.trim()).filter(Boolean)
-  if (!sameList(genres, original.genres)) {
-    const old = kids(md, 'subject')
-    const anchor = old.length ? nextKept(old[0], new Set(old)) : null
-    for (const s of old) drop(s)
+  const oldSubjects = kids(md, 'subject')
+  const rawGenres = oldSubjects.map((s) => s.textContent.trim()).filter(Boolean)
+  if (!sameList(genres, rawGenres)) {
+    const anchor = oldSubjects.length ? nextKept(oldSubjects[0], new Set(oldSubjects)) : null
+    for (const s of oldSubjects) drop(s)
     for (const g of genres) place(md, dcEl(md, 'subject', g), anchor)
     changed = true
   }

@@ -897,7 +897,7 @@ function renderDetail() {
         <div class="form-field span-2">
           <div class="field-head">
             <span class="field-label">Authors ${diffDot(d.authors.join(', ') !== (ep.authors || []).join(', '))} ${warnBadge('authors')}</span>
-            <span class="field-orig">Sort: ${esc(authorSort(d.authors))}</span>
+            <span class="field-orig">${(ep.authors || []).length && (ep.authors || []).join(', ') !== d.authors.join(', ') ? `Was: ${esc((ep.authors || []).join(', '))} · ` : ''}Sort: ${esc(authorSort(d.authors))}</span>
           </div>
           <input type="text" id="ed-authors" value="${esc(d.authors.join(', '))}" placeholder="Author Name">
         </div>

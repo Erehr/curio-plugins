@@ -1,7 +1,7 @@
 // Reading an EPUB: where its package document is, the metadata it holds, its cover and whether it is encrypted.
 import { curio } from './net.js'
 import { checkAsin, checkIsbn, cleanDescription, decodeEntities, normalizeLanguage } from './matching.js'
-import { normalizeAuthor, parseFilename } from './naming.js'
+import { parseFilename } from './naming.js'
 import { describeImage } from './covers.js'
 
 export const NS = {
@@ -84,7 +84,7 @@ export function readPackage(doc) {
         break
       case 'creator': {
         const role = (attr(el, 'role') || refined(attr(el, 'id'), 'role')).toLowerCase()
-        const n = normalizeAuthor(decodeEntities(t))
+        const n = decodeEntities(t)
         if ((!role || role === 'aut') && n && !info.authors.includes(n)) info.authors.push(n)
         break
       }
