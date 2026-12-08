@@ -40,7 +40,7 @@
       "id": "fetch",
       "title": "Fetch book metadata",
       "icon": "book-2",
-      "where": ["item-menu", "toolbar", "viewer"],
+      "where": ["item-menu", "toolbar"],
       "selection": "some",
       "exts": ["epub"],
       "opens": "metadata"
