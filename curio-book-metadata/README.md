@@ -1,6 +1,6 @@
 # Book Metadata (`curio.book-metadata`)
 
-A companion to `curio-reader`: finds metadata and large covers for EPUB books, lets you review them side by side with what the book says, and applies them to Curio, and optionally to the EPUB files, with Calibre-style cleanup.
+A companion to Curio's built-in Books format: finds metadata and large covers for EPUB books, lets you review them side by side with what the book says, and applies them to Curio, and optionally to the EPUB files, with Calibre-style cleanup.
 
 Needs Curio 1.3.0 or newer (it reads sites through `net.request`). Pure JavaScript: no programs ship with it, and it doesn't need the `exec` permission.
 
