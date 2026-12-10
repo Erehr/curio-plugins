@@ -6,7 +6,7 @@
   "author": "Curio",
   "icon": "sparkles",
   "description": "Shows prompts and settings for AI-generated pictures, plus metadata, previews and Civitai downloads for images and models.",
-  "permissions": ["library.read", "files.read", "files.write", "metadata.write", "network", "cookies", "ui"],
+  "permissions": ["library.read", "files.read", "files.write", "metadata.read", "metadata.write", "network", "cookies", "ui"],
   "network": ["civitai.com", "civitai.red", "civitai.green", "image.civitai.com", "*.civitai.com", "*.civitai.red", "*.civitai.green"],
   "downloaders": [
     {

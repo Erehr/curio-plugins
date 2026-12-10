@@ -60,7 +60,7 @@ async function downloadImage(data, parsed, cfg) {
   await curio.download.progress({ id, text: 'Fetching image metadata' })
   if (cancelledIds.has(id)) return
 
-  const list = await apiJson(id, `${parsed.origin}/api/v1/images?imageId=${parsed.id}&browsingLevel=31&nsfw=X`, cfg, useCookies)
+  const list = await apiJson(id, `${parsed.origin}/api/v1/images?imageId=${parsed.id}&withMeta=true&browsingLevel=31&nsfw=X`, cfg, useCookies)
   const item = Array.isArray(list?.items) ? list.items.find((x) => Number(x.id) === parsed.id) || list.items[0] : null
   if (!item?.url) throw new Error('Civitai image not found (may require an API key or browser cookies for gated content)')
 
@@ -99,7 +99,7 @@ async function downloadImage(data, parsed, cfg) {
 
   const itemId = res?.ids?.[0]
   if (itemId && Object.keys(apiFields).length) {
-    // Let an embedded ComfyUI/A1111 workflow inside the file win; fill only what the file itself lacks.
+    // Let an embedded ComfyUI/A1111 workflow or caller-supplied fields win; fill only indexed fields the item lacks.
     const embeddedKeys = new Set()
     if (ext === '.png') {
       const { chunks } = await curio.call('item.pngText', { id: itemId }).catch(() => ({ chunks: {} }))
@@ -108,15 +108,30 @@ async function downloadImage(data, parsed, cfg) {
     const { tags } = await curio.call('item.exif', { id: itemId }).catch(() => ({ tags: {} }))
     for (const [k] of fromExif(tags || {})) embeddedKeys.add(k)
 
+    const [defs, existing] = await Promise.all([
+      curio.field.list().catch(() => null),
+      curio.item.get({ id: itemId }).catch(() => null),
+    ])
+    const indexedKeys = Array.isArray(defs) ? new Set(defs.filter((f) => f && f.indexed !== false).map((f) => f.key)) : null
+    const existingKeys = new Set(Object.keys(existing?.fields || {}))
+
     const fill = {}
     for (const [k, v] of Object.entries(apiFields)) {
-      if (embeddedKeys.has(k)) continue
-      if (k === 'lora_strength' && embeddedKeys.has('lora')) continue
+      if (indexedKeys && !indexedKeys.has(k)) continue
+      if (k === 'lora_strength' && indexedKeys && !indexedKeys.has('lora')) continue
+      if (embeddedKeys.has(k) || existingKeys.has(k)) continue
+      if (k === 'lora_strength' && (embeddedKeys.has('lora') || existingKeys.has('lora'))) continue
       if (k === 'software' && v === 'Civitai' && embeddedKeys.size > 0) continue
       fill[k] = v
     }
     if (Object.keys(fill).length) {
-      await curio.item.update({ id: itemId, fields: fill }).catch(() => {})
+      const ok = await curio.item.update({ id: itemId, fields: fill }).then(() => true, () => false)
+      // If one field fails (e.g. switched off or validation), still keep the rest.
+      if (!ok) {
+        for (const [k, v] of Object.entries(fill)) {
+          await curio.item.update({ id: itemId, fields: { [k]: v } }).catch(() => {})
+        }
+      }
     }
   }
   await curio.download.finish({ id })
