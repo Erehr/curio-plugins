@@ -35,7 +35,10 @@
         "clips.twitch.tv",
         "bitchute.com",
         "ted.com",
-        "coub.com"
+        "coub.com",
+        "facebook.com",
+        "fb.watch",
+        "xiaohongshu.com"
       ],
       "page": "runner.html",
       "settings_key": "ytdlp",

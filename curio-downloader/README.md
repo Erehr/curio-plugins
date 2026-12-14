@@ -6,7 +6,7 @@ Official downloader plugin for [Curio](https://github.com/Erehr/curio). Routes s
 
 Install whichever tools you plan to use and make sure Curio detects them in **Settings › Plugins › Tools** (or locate their executables manually there):
 
-- **yt-dlp** for video and audio sites (YouTube, Vimeo, Twitch, TikTok, SoundCloud, Bandcamp, Bilibili, Streamable and more).
+- **yt-dlp** for video and audio sites (YouTube, Vimeo, Twitch, TikTok, Facebook, RedNote, SoundCloud, Bandcamp, Bilibili, Streamable and more).
 - **FFmpeg** (optional, recommended for `yt-dlp` when merging high-resolution video and audio streams or converting audio formats).
 - **gallery-dl** for image galleries and social sites (Pixiv, X/Twitter, Instagram, ArtStation, DeviantArt, Danbooru, Gelbooru, Tumblr, Pinterest, Bluesky, Reddit and more).
 
