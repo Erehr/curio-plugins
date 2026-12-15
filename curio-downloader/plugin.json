@@ -8,6 +8,9 @@
   "description": "Downloads videos, audio and image galleries directly into Curio using yt-dlp and gallery-dl.",
   "permissions": ["library.read", "files.write", "metadata.write", "exec", "cookies"],
   "tools": ["yt-dlp", "gallery-dl", "ffmpeg"],
+  "fields": [
+    { "key": "artist", "label": "Artist", "type": "text", "widget": "row" }
+  ],
   "downloaders": [
     {
       "id": "yt-dlp",

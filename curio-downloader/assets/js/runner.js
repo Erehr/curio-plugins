@@ -238,6 +238,22 @@ function formatDuration(sec) {
   return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${String(rem).padStart(2, '0')}` : `${m}:${String(rem).padStart(2, '0')}`
 }
 
+function pickArtist(...candidates) {
+  for (const c of candidates) {
+    if (typeof c === 'string') {
+      const s = c.trim()
+      if (s && s !== 'NA') return s
+    } else if (Array.isArray(c)) {
+      const parts = c.map((x) => (typeof x === 'string' ? x.trim() : '')).filter((s) => s && s !== 'NA')
+      if (parts.length) return parts.join(', ')
+    } else if (c && typeof c === 'object') {
+      const s = pickArtist(c.name, c.nick, c.username, c.handle, c.account, c.displayName, c.full_name)
+      if (s) return s
+    }
+  }
+  return null
+}
+
 function formatBytes(b) {
   const n = Number(b)
   if (!Number.isFinite(n) || n <= 0) return ''
@@ -453,7 +469,7 @@ async function runYtDlp(data, settings, state, fallbackFrom = null) {
     '-o', '%(title).180B [%(id)s].%(ext)s',
     '--progress-template', 'download:CURIO_PROG:{"done":%(progress.downloaded_bytes|null)j,"total":%(progress.total_bytes|null)j,"est":%(progress.total_bytes_estimate|null)j,"speed":%(progress._speed_str|null)j,"title":%(info.title|null)j}',
     '--print', 'before_dl:CURIO_META:{"title":%(title|null)j,"thumbnail":%(thumbnail|null)j}',
-    '--print', 'after_move:CURIO_FILE:{"path":%(filepath|null)j,"title":%(title|null)j,"url":%(webpage_url|null)j,"subs":%(requested_subtitles.:.filepath|null)j}',
+    '--print', 'after_move:CURIO_FILE:{"path":%(filepath|null)j,"title":%(title|null)j,"url":%(webpage_url|null)j,"artist":%(artist|null)j,"creator":%(creator|null)j,"channel":%(channel|null)j,"uploader":%(uploader|null)j,"subs":%(requested_subtitles.:.filepath|null)j}',
   ]
 
   const ffmpegPath = await findToolPath('ffmpeg')
@@ -477,6 +493,7 @@ async function runYtDlp(data, settings, state, fallbackFrom = null) {
     }
     if (codecSort) args.push('-S', codecSort)
     if (['mp4', 'mkv', 'webm'].includes(container)) args.push('--merge-output-format', container)
+    if (ffmpegPath) args.push('--add-metadata')
   }
 
   if (yt.isAutoMix || data.expanded) args.push('--no-playlist')
@@ -515,7 +532,14 @@ async function runYtDlp(data, settings, state, fallbackFrom = null) {
     importChain = importChain.then(async () => {
       if (state.cancelled) return
       try {
-        const res = await curio.download.file({ id, path: entry.path, name: entry.name || undefined, url: entry.url || targetUrl, ...(entry.companions?.length ? { companions: entry.companions } : {}) })
+        const res = await curio.download.file({
+          id,
+          path: entry.path,
+          name: entry.name || undefined,
+          url: entry.url || targetUrl,
+          ...(entry.artist ? { fields: { artist: entry.artist } } : {}),
+          ...(entry.companions?.length ? { companions: entry.companions } : {}),
+        })
         if (res?.ids?.length || res?.duplicates?.length) imported++
         for (const err of res?.errors || []) log = appendLog(log, String(err))
       } catch (e) {
@@ -572,7 +596,9 @@ async function runYtDlp(data, settings, state, fallbackFrom = null) {
         seenFiles.add(fullPath)
         const name = typeof f?.title === 'string' && f.title.trim() ? f.title.trim() : null
         const sourceUrl = typeof f?.url === 'string' && f.url.trim() ? f.url.trim() : targetUrl
-        enqueueImport({ path: fullPath, name, url: sourceUrl, companions: subtitles === 'sidecar' ? subtitleCompanions(run.folder, f?.subs) : [] })
+        // For video downloads prefer channel/uploader so YouTube's Content ID background-music credit does not override the channel name.
+        const artist = audioOnly ? pickArtist(f?.artist, f?.creator, f?.channel, f?.uploader) : pickArtist(f?.channel, f?.uploader, f?.creator, f?.artist)
+        enqueueImport({ path: fullPath, name, url: sourceUrl, artist, companions: subtitles === 'sidecar' ? subtitleCompanions(run.folder, f?.subs) : [] })
       } catch {
         /* ignore malformed line */
       }
@@ -647,7 +673,11 @@ async function runGalleryDl(data, settings, state) {
     return
   }
 
-  const args = ['-d', '.', '-o', 'extractor.ytdl.enabled=true']
+  const args = [
+    '-d', '.',
+    '-o', 'extractor.ytdl.enabled=true',
+    '--Print', 'after:CURIO_GDL:{{"path":{_path!j},"artist":{artist|tags_artist|author[name]|author[nick]|author[username]|author[handle]|author|user[name]|user[username]|user[account]|user|uploader|username|creator|account|blog_name!j}}}',
+  ]
 
   if (cfg.sleepRequest && /^\d+(?:\.\d+)?$/.test(String(cfg.sleepRequest))) args.push('--sleep-request', String(cfg.sleepRequest))
   const limitRate = rateLimitOf(cfg)
@@ -670,29 +700,54 @@ async function runGalleryDl(data, settings, state) {
   }
 
   const seenFiles = new Set()
-  const retryFiles = []
+  const pendingPaths = new Set()
+  const retryEntries = []
   let importChain = Promise.resolve()
   let imported = 0
   let log = ''
   let sawStderr = false
   let lastProgressAt = 0
 
-  const enqueueImport = (fullPath) => {
+  const enqueueImport = (entry) => {
     importChain = importChain.then(async () => {
       if (state.cancelled) return
       try {
-        const res = await curio.download.file({ id, path: fullPath, url })
+        const res = await curio.download.file({ id, path: entry.path, url, ...(entry.artist ? { fields: { artist: entry.artist } } : {}) })
         if (res?.ids?.length || res?.duplicates?.length) imported++
         for (const err of res?.errors || []) log = appendLog(log, String(err))
       } catch {
-        retryFiles.push(fullPath)
+        retryEntries.push(entry)
       }
     })
   }
 
-  const collectLine = (line, report) => {
+  const acceptFile = (fullPath, artist, emitProgress) => {
+    if (!fullPath || seenFiles.has(fullPath)) return
+    pendingPaths.delete(fullPath)
+    seenFiles.add(fullPath)
+    enqueueImport({ path: fullPath, artist })
+    if (emitProgress) {
+      const now = Date.now()
+      if (now - lastProgressAt >= 200 || seenFiles.size === 1) {
+        lastProgressAt = now
+        report(state, { id, done: seenFiles.size, text: t('downloader.state.downloaded', { count: seenFiles.size.toLocaleString() }) })
+      }
+    }
+  }
+
+  const collectLine = (line, emitProgress) => {
     const trimmed = line.trim()
     if (!trimmed) return
+    if (trimmed.startsWith('CURIO_GDL:')) {
+      try {
+        const g = JSON.parse(trimmed.slice('CURIO_GDL:'.length))
+        const fullPath = resolvePath(run.folder, g?.path)
+        acceptFile(fullPath, pickArtist(g?.artist), emitProgress)
+      } catch {
+        /* ignore malformed metadata line */
+      }
+      return
+    }
     if (trimmed.startsWith('[')) {
       log = appendLog(log, trimmed)
       return
@@ -703,16 +758,8 @@ async function runGalleryDl(data, settings, state) {
       return
     }
     const fullPath = resolvePath(run.folder, raw)
-    if (!fullPath || seenFiles.has(fullPath)) return
-    seenFiles.add(fullPath)
-    enqueueImport(fullPath)
-    if (report) {
-      const now = Date.now()
-      if (now - lastProgressAt >= 200 || seenFiles.size === 1) {
-        lastProgressAt = now
-        report(state, { id, done: seenFiles.size, text: t('downloader.state.downloaded', { count: seenFiles.size.toLocaleString() }) })
-      }
-    }
+    // Hold bare path lines until `after:CURIO_GDL:` delivers artist metadata; any path without an `after:` event is imported on exit.
+    if (fullPath && !seenFiles.has(fullPath)) pendingPaths.add(fullPath)
   }
 
   const finished = await waitForJob(run.job, (pipe, line) => {
@@ -726,6 +773,7 @@ async function runGalleryDl(data, settings, state) {
   if (state.cancelled || finished.state === 'cancelled') return
 
   for (const line of String(finished.result?.stdout || '').split(/\r?\n/)) collectLine(line, false)
+  for (const fullPath of pendingPaths) acceptFile(fullPath, null, false)
   if (!sawStderr && finished.result?.stderr) {
     for (const line of String(finished.result.stderr).split(/\r?\n/)) {
       if (line.trim()) log = appendLog(log, line.trim())
@@ -733,10 +781,10 @@ async function runGalleryDl(data, settings, state) {
   }
 
   await importChain
-  for (const fullPath of retryFiles) {
+  for (const entry of retryEntries) {
     if (state.cancelled) return
     try {
-      const res = await curio.download.file({ id, path: fullPath, url })
+      const res = await curio.download.file({ id, path: entry.path, url, ...(entry.artist ? { fields: { artist: entry.artist } } : {}) })
       if (res?.ids?.length || res?.duplicates?.length) imported++
       for (const err of res?.errors || []) log = appendLog(log, String(err))
     } catch (e) {
