@@ -165,8 +165,11 @@ export function titleSimilarity(queryTitle, candidateTitle, seriesHint = '') {
   const f1 = qCov + cCov > 0 ? (2 * qCov * cCov) / (qCov + cCov) : 0
   const qb = titleTokens(qBase)
   const cb = titleTokens(cBase)
-  const base = qb.size && cb.size ? (2 * overlap(qb, cb)) / (qb.size + cb.size) : 0
-  return Math.max(f1, base * 0.95)
+  const baseCommon = overlap(qb, cb)
+  const base = qb.size && cb.size ? (2 * baseCommon) / (qb.size + cb.size) : 0
+  // Spinoffs and companions like "Gunner Skale: An Eye of Minds Story" only overlap in the subtitle, not the main title.
+  const mainMismatch = cBase !== c && qb.size > 0 && cb.size > 0 && baseCommon === 0
+  return Math.max(mainMismatch ? f1 * 0.45 : f1, base * 0.95)
 }
 
 export function authorSimilarity(wanted, found) {

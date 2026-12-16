@@ -115,6 +115,24 @@ async function kindleEdition(workId, wantedLang) {
   return fallback
 }
 
+function kindleAsinFromLinks(links) {
+  if (!links || typeof links !== 'object') return null
+  const list = [links.primaryAffiliateLink, ...(Array.isArray(links.secondaryAffiliateLinks) ? links.secondaryAffiliateLinks : [])].filter(Boolean)
+  const extract = (u) => checkAsin((/(?:\/gp\/product\/|\/dp\/|\/asin\/)(B[0-9A-Z]{9})\b/i.exec(str(u)) || [])[1])
+  for (const l of list) {
+    if (l.__typename === 'KindleLink' || l.ref === 'x_gr_bb_kindle') {
+      const a = extract(l.url)
+      if (a) return a
+    }
+  }
+  for (const l of list) {
+    if (/audible/i.test(str(l.name)) || /audible/i.test(str(l.ref))) continue
+    const a = extract(l.url)
+    if (a) return a
+  }
+  return null
+}
+
 /** One Goodreads book as a candidate, or null. */
 export async function bookDetails(bookId, settings) {
   const bid = String(bookId).replace(/\D/g, '')
@@ -195,7 +213,7 @@ export async function bookDetails(bookId, settings) {
   const workId = str(work?.legacyId)
   const format = str(details.format).trim()
   let isKindle = /kindle/i.test(format)
-  let asin = checkAsin(details.asin)
+  let asin = checkAsin(details.asin) || (settings.prefer_kindle ? kindleAsinFromLinks(bj.links) : null)
   let isbn = checkIsbn(details.isbn13) || checkIsbn(details.isbn)
   let publisher = decodeEntities(str(details.publisher).trim())
   const language = normalizeLanguage(details.language?.name || '')
@@ -207,7 +225,7 @@ export async function bookDetails(bookId, settings) {
   const coverCandidates = coverUrl ? [{ source: 'goodreads', label: 'Goodreads', url: coverUrl }] : []
   // the Kindle edition and the series page depend only on this page, so both are asked at once
   const [k, sp] = await Promise.all([
-    settings.prefer_kindle && (!isKindle || !asin) && workId ? kindleEdition(workId, language) : null,
+    settings.prefer_kindle && !asin && workId ? kindleEdition(workId, language) : null,
     settings.resolve_series_page && seriesUrl && seriesName ? seriesPage(seriesUrl) : null,
   ])
   if (k) {

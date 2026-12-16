@@ -1,6 +1,6 @@
 // Finding a book's metadata: every source that is on, asked at once, the best match as primary and the others to switch to.
 import { run } from './net.js'
-import { analyzeWarnings, normalizeLanguage, pickBestQueryFields } from './matching.js'
+import { analyzeWarnings, normalizeLanguage, pickBestQueryFields, titleSimilarity } from './matching.js'
 import { searchGoodreads } from './goodreads.js'
 import { searchAppleBooks, searchGoogleBooks, searchOpenLibrary } from './sources.js'
 import { resolveCovers } from './covers.js'
@@ -50,7 +50,9 @@ export async function fetchBook(book, settings, { sources, text } = {}) {
     if (!primary.publisher) primary.publisher = others.find((c) => c.publisher)?.publisher || ''
     if (!primary.description) primary.description = others.find((c) => c.description)?.description || ''
   }
-  const pool = [primary, ...ORDER.flatMap((s) => (bySource[s] || []).slice(0, 2))].filter(Boolean)
+  const pool = primary
+    ? [primary, ...ORDER.flatMap((s) => (bySource[s] || []).filter((c) => titleSimilarity(primary.title, c.title, primary.series || query.series) >= 0.85).slice(0, 2))]
+    : []
   const covers = await resolveCovers(pool, epub.cover_dhash, settings.sources.kindle_covers, 5)
   const failed = problems.map((message) => ({ field: 'source', level: 'error', code: 'source_failed', message }))
   return { query, bySource, primarySource, primary, covers, problems, warnings: [...failed, ...analyzeWarnings(epub, fnHint, primary, covers[0])] }
