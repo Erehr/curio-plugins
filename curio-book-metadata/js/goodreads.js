@@ -1,6 +1,6 @@
 // Goodreads: search by its autocomplete, a book's details from its page's Next.js data, the Kindle edition from the work's editions and the main order from the series page.
 import { getText, nap } from './net.js'
-import { checkAsin, checkIsbn, cleanDescription, decodeEntities, filterGenres, fold, normalizeLanguage, scoreCandidate, stripSubtitle, stripTitleNoise } from './matching.js'
+import { authorSimilarity, checkAsin, checkIsbn, cleanDescription, decodeEntities, filterGenres, fold, normalizeLanguage, scoreCandidate, stripSubtitle, stripTitleNoise, titleSimilarity, words } from './matching.js'
 import { normalizeAuthor } from './naming.js'
 
 const BASE = 'https://www.goodreads.com'
@@ -268,6 +268,68 @@ export async function bookDetails(bookId, settings) {
   return structuredClone(rec)
 }
 
+const JUNK_TITLE_RE = /\[\s*\{|\bby\s+[^)]+\(\s*author\s*\)|^study guide:|^\[\s*\(|gift wrapped slipcase|collection\s+vol\s*\(/i
+
+function stripTrailingSeriesPrefix(title) {
+  const m = /^(.+?)\s+(\d{1,2})\s*[:-]\s*(\S.+)$/.exec(String(title ?? '').trim())
+  if (!m) return ''
+  const rest = m[3].trim()
+  return rest.length >= 3 && !/^a\s+.+\s+novel$/i.test(rest) ? rest : ''
+}
+
+function stripAuthorFromQuery(text, authors) {
+  let out = text
+  const qf = fold(text)
+  for (const a of authors || []) {
+    const af = fold(a)
+    if (!af || !qf.includes(af)) continue
+    const re = new RegExp(`(?:^|\\s)${a.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+')}(?:$|\\s)`, 'ig')
+    out = out.replace(re, ' ').replace(/\s+/g, ' ').trim()
+  }
+  return out && fold(out) !== qf ? out : ''
+}
+
+function preRankHit(it, titles, authors, hint, preferKindle) {
+  const candAuthor = str(it.author?.name ?? it.author).trim()
+  if (candAuthor === 'NOT A BOOK') return null
+  const candTitle = str(it.bookTitleBare || it.title).trim()
+  if (!candTitle) return null
+  let tSim = 0
+  for (const t of titles) tSim = Math.max(tSim, titleSimilarity(t, candTitle, hint))
+  const aSim = authors.length ? authorSimilarity(authors, candAuthor ? [candAuthor] : []) : 1
+  const ratings = Number(it.ratingsCount) || 0
+  const pop = Math.min(250, Math.round(Math.log10(ratings + 1) * 55))
+  const junk = JUNK_TITLE_RE.test(candTitle) || JUNK_TITLE_RE.test(str(it.title)) ? -500 : 0
+  const kindle = preferKindle && junk === 0 && (!!it.kcrPreviewUrl || /\bkindle\b/i.test(str(it.title))) ? 80 : 0
+  return {
+    id: String(it.bookId ?? '').replace(/\D/g, ''),
+    workKey: str(it.workId) || String(it.bookId ?? '').replace(/\D/g, ''),
+    rank: Math.trunc(tSim * 1000) + Math.trunc(aSim * 800) + pop + junk + kindle,
+    good: tSim >= 0.45 && (!authors.length || aSim >= 0.45) && junk === 0,
+    strong: tSim >= 0.8 && (!authors.length || aSim >= 0.6) && junk === 0,
+  }
+}
+
+function preRankManual(it, rawQuery, preferKindle) {
+  const candAuthor = str(it.author?.name ?? it.author).trim()
+  if (candAuthor === 'NOT A BOOK') return null
+  const candTitle = str(it.bookTitleBare || it.title).trim()
+  if (!candTitle) return null
+  const qWords = new Set(words(rawQuery))
+  const cWords = new Set(words(`${candTitle} ${candAuthor}`))
+  const cov = qWords.size ? [...qWords].filter((w) => cWords.has(w)).length / qWords.size : 0
+  const ratings = Number(it.ratingsCount) || 0
+  const pop = Math.min(250, Math.round(Math.log10(ratings + 1) * 55))
+  const junk = JUNK_TITLE_RE.test(candTitle) || JUNK_TITLE_RE.test(str(it.title)) ? -500 : 0
+  const kindle = preferKindle && junk === 0 && (!!it.kcrPreviewUrl || /\bkindle\b/i.test(str(it.title))) ? 80 : 0
+  return {
+    id: String(it.bookId ?? '').replace(/\D/g, ''),
+    workKey: str(it.workId) || String(it.bookId ?? '').replace(/\D/g, ''),
+    rank: Math.trunc(cov * 1000) + pop + junk + kindle,
+    clean: junk === 0 && ratings >= 50,
+  }
+}
+
 /** Goodreads candidates for a book's query, or for what the user typed (`manual`): a Goodreads address or id, or words. */
 export async function searchGoodreads(query, settings, manual, maxResults) {
   const strict = settings.strictness === 'strict'
@@ -285,7 +347,35 @@ export async function searchGoodreads(query, settings, manual, maxResults) {
     const m = /goodreads\.com\/book\/show\/(\d+)/.exec(mq)
     if (m) push(m[1], 'manual_id')
     else if (/^\d{4,}$/.test(mq)) push(mq, 'manual_id')
-    else for (const it of (await autocomplete(mq)).slice(0, maxResults + 2)) push(it.bookId, 'manual_search')
+    else {
+      const byWork = new Map()
+      const addManual = (list) => {
+        for (const it of list) {
+          const h = preRankManual(it, mq, !!settings.prefer_kindle)
+          if (!h?.id) continue
+          const prev = byWork.get(h.workKey)
+          if (!prev || h.rank > prev.rank) byWork.set(h.workKey, h)
+        }
+      }
+      addManual(await autocomplete(mq))
+      // Goodreads autocomplete matches titles, so "Title Author" often returns only scraped listings whose title repeats the author; also search without the author name.
+      const tried = new Set([fold(mq)])
+      const tryExtra = async (q) => {
+        const k = fold(q)
+        if (!k || tried.has(k)) return
+        tried.add(k)
+        addManual(await autocomplete(q))
+      }
+      const noAuthor = stripAuthorFromQuery(mq, query.all_authors)
+      if (noAuthor) await tryExtra(noAuthor)
+      const hasClean = [...byWork.values()].some((h) => h.clean)
+      if (!hasClean) {
+        const parts = mq.split(/\s+/).filter(Boolean)
+        if (parts.length >= 4) await tryExtra(parts.slice(0, -2).join(' '))
+        if (![...byWork.values()].some((h) => h.clean) && parts.length >= 3) await tryExtra(parts.slice(0, -1).join(' '))
+      }
+      for (const h of [...byWork.values()].sort((a, b) => b.rank - a.rank).slice(0, maxResults + 2)) push(h.id, 'manual_search')
+    }
   } else {
     let strong = false
     if (query.identifiers.goodreads) {
@@ -316,53 +406,70 @@ export async function searchGoodreads(query, settings, manual, maxResults) {
       if (fast.length) return fast.sort((a, b) => b.match_score - a.match_score)
     }
     const author = query.authors[0] || ''
-    const queries = []
-    const seenQ = new Set()
+    const authors = query.all_authors?.length ? query.all_authors : author ? [author] : []
+    const titleVariants = []
+    const seenT = new Set()
+    const addTitle = (t) => {
+      const s = String(t ?? '').trim()
+      if (s && !seenT.has(fold(s))) {
+        seenT.add(fold(s))
+        titleVariants.push(s)
+      }
+    }
     for (const raw of query.all_titles.length ? query.all_titles : [query.title]) {
       const clean = stripTitleNoise(raw, query.series)
-      for (const t of [clean, stripSubtitle(clean)]) {
-        if (!t) continue
-        for (const q of author ? [`${t} ${author}`, t] : [t]) {
-          if (!seenQ.has(fold(q))) {
-            seenQ.add(fold(q))
-            queries.push(q)
-          }
-        }
+      addTitle(clean)
+      addTitle(stripSubtitle(clean))
+      addTitle(stripTrailingSeriesPrefix(raw))
+    }
+    const byWork = new Map()
+    const collect = (list) => {
+      for (const it of list) {
+        const h = preRankHit(it, titleVariants, authors, query.series, !!settings.prefer_kindle)
+        if (!h?.id) continue
+        const prev = byWork.get(h.workKey)
+        if (!prev || h.rank > prev.rank) byWork.set(h.workKey, h)
       }
     }
-    for (const q of queries.slice(0, 3)) {
-      if (ids.length >= maxResults + 1) break
-      for (const it of (await autocomplete(q)).slice(0, 4)) {
-        if ((it.author?.name ?? it.author) === 'NOT A BOOK') continue
-        push(it.bookId, 'search')
-      }
-      if (ids.length >= 3) break
+    // Goodreads autocomplete searches titles and returns each book's author, so title-only queries find canonical editions while "Title Author" often hits scraped duplicates.
+    for (const t of titleVariants.slice(0, 3)) {
+      collect(await autocomplete(t))
+      if ([...byWork.values()].some((h) => h.strong)) break
     }
+    // Fall back to "Title Author" only when title-only did not yield an author-matching book (e.g. generic one-word titles).
+    if (author && ![...byWork.values()].some((h) => h.good)) {
+      const last = author.split(/\s+/).pop() || ''
+      const fallbacks = titleVariants[0] ? [`${titleVariants[0]} ${author}`, ...(last && fold(last) !== fold(author) ? [`${titleVariants[0]} ${last}`] : [])] : []
+      for (const q of fallbacks) {
+        collect(await autocomplete(q))
+        if ([...byWork.values()].some((h) => h.good)) break
+      }
+    }
+    for (const h of [...byWork.values()].sort((a, b) => b.rank - a.rank).slice(0, maxResults + 2)) push(h.id, 'search')
   }
 
-  const limit = mq ? maxResults + 2 : Math.min(maxResults, 3)
-  const scored = []
-  const works = new Set()
+  const limit = mq ? maxResults + 2 : Math.max(maxResults, 4)
+  const bestByWork = new Map()
   for (const [bid, reason] of ids.slice(0, limit)) {
     const rec = await bookDetails(bid, settings)
     if (!rec) continue
+    const wid = rec.work_id || bid
     if (mq) {
+      const prev = bestByWork.get(wid)
+      if (prev && !(settings.prefer_kindle && rec.is_kindle && !prev.is_kindle)) continue
       rec.match_score = 1000
       rec.match_reasons = [reason]
-      scored.push(rec)
+      bestByWork.set(wid, rec)
     } else {
-      const wid = rec.work_id || bid
-      if (works.has(wid)) continue
-      works.add(wid)
       const s = scoreCandidate(query, rec, strict)
-      if (s) {
-        rec.match_score = s.score
-        rec.match_reasons = s.reasons.length ? s.reasons : [reason]
-        scored.push(rec)
-        if (s.score >= 1700) break
-      }
+      if (!s) continue
+      rec.match_score = s.score
+      rec.match_reasons = s.reasons.length ? s.reasons : [reason]
+      const prev = bestByWork.get(wid)
+      if (!prev || rec.match_score > prev.match_score) bestByWork.set(wid, rec)
+      if (s.score >= 1700) break
     }
-    if (scored.length >= maxResults) break
+    if (bestByWork.size >= maxResults) break
   }
-  return scored.sort((a, b) => b.match_score - a.match_score)
+  return [...bestByWork.values()].sort((a, b) => b.match_score - a.match_score)
 }

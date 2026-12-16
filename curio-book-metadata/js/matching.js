@@ -99,7 +99,8 @@ export function stripTitleNoise(title, seriesHint = '') {
   if (lead) {
     const rest = lead[4].trim()
     const matchesHint = seriesHint.trim() && fold(lead[1]) === fold(seriesHint)
-    if (rest.length >= 3 && (lead[2] || matchesHint) && !/^a\s+.+\s+novel$/i.test(rest)) s = rest
+    const zeroPadded = /^0\d+$/.test(lead[3])
+    if (rest.length >= 3 && (lead[2] || matchesHint || zeroPadded) && !/^a\s+.+\s+novel$/i.test(rest)) s = rest
   }
   return s.replace(/\s*[:\-–—]\s*(?:book|vol(?:ume)?\.?)\s+(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|i{1,3}|iv|vi{0,3}|ix|x)\b.*$/i, '').trim()
 }
