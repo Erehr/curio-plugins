@@ -115,7 +115,7 @@ async function kindleEdition(workId, wantedLang) {
   return fallback
 }
 
-function kindleAsinFromLinks(links) {
+function kindleAsinFromLinks(links, strictKindle = false) {
   if (!links || typeof links !== 'object') return null
   const list = [links.primaryAffiliateLink, ...(Array.isArray(links.secondaryAffiliateLinks) ? links.secondaryAffiliateLinks : [])].filter(Boolean)
   const extract = (u) => checkAsin((/(?:\/gp\/product\/|\/dp\/|\/asin\/)(B[0-9A-Z]{9})\b/i.exec(str(u)) || [])[1])
@@ -125,6 +125,7 @@ function kindleAsinFromLinks(links) {
       if (a) return a
     }
   }
+  if (strictKindle) return null
   for (const l of list) {
     if (/audible/i.test(str(l.name)) || /audible/i.test(str(l.ref))) continue
     const a = extract(l.url)
@@ -134,7 +135,7 @@ function kindleAsinFromLinks(links) {
 }
 
 /** One Goodreads book as a candidate, or null. */
-export async function bookDetails(bookId, settings) {
+export async function bookDetails(bookId, settings, followed = false) {
   const bid = String(bookId).replace(/\D/g, '')
   if (!bid) return null
   const key = `${bid}:${settings.prefer_kindle}:${settings.date_mode}:${settings.resolve_series_page}`
@@ -212,10 +213,28 @@ export async function bookDetails(bookId, settings) {
   const workDetails = work?.details || {}
   const workId = str(work?.legacyId)
   const format = str(details.format).trim()
-  let isKindle = /kindle/i.test(format)
-  let asin = checkAsin(details.asin) || (settings.prefer_kindle ? kindleAsinFromLinks(bj.links) : null)
-  let isbn = checkIsbn(details.isbn13) || checkIsbn(details.isbn)
   let publisher = decodeEntities(str(details.publisher).trim())
+  let isKindle = /kindle/i.test(format)
+  const isAudio = /audio/i.test(format) || /audible/i.test(publisher)
+  const linkKindleAsin = settings.prefer_kindle ? kindleAsinFromLinks(bj.links, isAudio) : null
+  // Audible-first books often make the audiobook Goodreads' canonical edition; follow its Kindle link to the actual Kindle edition.
+  if (isAudio && linkKindleAsin && !followed) {
+    const hits = await autocomplete(linkKindleAsin)
+    const match = hits.find((h) => {
+      const id = String(h.bookId ?? '').replace(/\D/g, '')
+      return id && id !== bid && (!workId || !h.workId || str(h.workId) === workId)
+    })
+    if (match) {
+      const kindleRec = await bookDetails(match.bookId, settings, true)
+      if (kindleRec) {
+        bookCache.set(key, kindleRec)
+        return structuredClone(kindleRec)
+      }
+    }
+  }
+  let asin = isKindle ? checkAsin(details.asin) || linkKindleAsin : isAudio ? linkKindleAsin : linkKindleAsin || checkAsin(details.asin)
+  if (isAudio && /audible/i.test(publisher)) publisher = ''
+  let isbn = checkIsbn(details.isbn13) || checkIsbn(details.isbn)
   const language = normalizeLanguage(details.language?.name || '')
   const editionPub = isoFromMs(details.publicationTime)
   const firstPub = isoFromMs(workDetails.publicationTime)

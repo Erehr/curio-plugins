@@ -128,7 +128,7 @@ export async function resolveCovers(candidates, ownHash, includeKindle, maxCover
       kept[dup] = cover
     } else URL.revokeObjectURL(cover.preview)
   }
-  const rank = (c) => Math.min(c.pixels, 1600 * 2560) + (RANK_BONUS.has(c.source) ? 150000 : 0)
+  const rank = (c) => Math.min(c.pixels, 1600 * 2560) + (RANK_BONUS.has(c.source) ? 150000 : 0) - (c.height / c.width < 1.15 ? 2500000 : 0)
   kept.sort((a, b) => rank(b) - rank(a))
   for (const c of kept.slice(maxCovers)) URL.revokeObjectURL(c.preview)
   return kept.slice(0, maxCovers)
