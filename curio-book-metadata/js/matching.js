@@ -83,16 +83,18 @@ const ROMAN = { i: 1, ii: 2, iii: 3, iv: 4, v: 5, vi: 6, vii: 7, viii: 8, ix: 9,
 const NUMBER_WORDS = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12 }
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
-/** A title without series markers: "(Bobiverse #1)", "Book 2: …", " - Volume Three" and the like. */
+/** A title without series or format markers: "(Bobiverse #1)", "Book 2: …", " - Volume Three", "Ebook" and the like. */
 export function stripTitleNoise(title, seriesHint = '') {
   let s = String(title ?? '').replace(/\s+/g, ' ').trim()
   if (!s) return s
-  const paren = /\s*\([^)]*(?:#\d+|book\s+\d+|vol(?:ume)?\.?\s*\d+|edition|series|trilogy|saga|chronicles)\b[^)]*\)\s*$/i
+  const paren = /\s*[\[(][^\]()]*?(?:#\d+|book\s+\d+|vol(?:ume)?\.?\s*\d+|edition|series|trilogy|saga|chronicles|e-?book|kindle|epub|retail|unabridged|audiobook)\b[^\]()]*[\])]\s*$/i
   const hint = seriesHint.trim() ? new RegExp(`\\s*\\(\\s*(?:the\\s+)?${escapeRe(seriesHint.trim())}[^)]*\\)\\s*$`, 'i') : null
   for (;;) {
     const prev = s
     s = s.replace(paren, '').trim()
     if (hint) s = s.replace(hint, '').trim()
+    const fmt = s.replace(/(?:\s*[:\-–—]\s*|\s+)(?:kindle\s+(?:e-?book|edition)|e-?book(?:\s+edition)?|epub(?:\s+edition)?|audiobook)\s*$/i, '').trim()
+    if (fmt !== s && fmt.length >= 3 && !/^(?:a|an|the|my|our|your)$/i.test(fmt)) s = fmt
     if (s === prev) break
   }
   const lead = /^(.+?)\s+((?:book|vol(?:ume)?)\.?\s*|#)?(\d{1,3})\s*[:-]\s*(\S.+)$/i.exec(s)

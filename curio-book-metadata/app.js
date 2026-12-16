@@ -462,7 +462,7 @@ async function searchBook(b, text, source) {
   setBusy('fetch', `Searching for ${typed || b.draft?.title || b.name}…`)
   renderAll()
   try {
-    const r = await fetchBook(b, state.settings, { sources: source === 'all' ? allSources(state.settings) : [source], text: typed && typed !== defaultQuery(b) ? typed : null })
+    const r = await fetchBook(b, state.settings, { sources: source === 'all' ? allSources(state.settings) : [source], text: typed || null })
     if (b.status === 'fetching') b.status = was
     mergeResult(b, r)
     if (!r.primary && !r.problems.length) state.searchedFor = typed || defaultQuery(b)

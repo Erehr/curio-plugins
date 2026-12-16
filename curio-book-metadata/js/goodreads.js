@@ -344,7 +344,7 @@ function preRankManual(it, rawQuery, preferKindle) {
     id: String(it.bookId ?? '').replace(/\D/g, ''),
     workKey: str(it.workId) || String(it.bookId ?? '').replace(/\D/g, ''),
     rank: Math.trunc(cov * 1000) + pop + junk + kindle,
-    clean: junk === 0 && ratings >= 50,
+    clean: junk === 0 && ratings >= 50 && cov >= 0.7,
   }
 }
 
@@ -384,13 +384,13 @@ export async function searchGoodreads(query, settings, manual, maxResults) {
         tried.add(k)
         addManual(await autocomplete(q))
       }
+      const hasClean = () => [...byWork.values()].some((h) => h.clean)
       const noAuthor = stripAuthorFromQuery(mq, query.all_authors)
-      if (noAuthor) await tryExtra(noAuthor)
-      const hasClean = [...byWork.values()].some((h) => h.clean)
-      if (!hasClean) {
+      if (!hasClean() && noAuthor) await tryExtra(noAuthor)
+      if (!hasClean()) {
         const parts = mq.split(/\s+/).filter(Boolean)
         if (parts.length >= 4) await tryExtra(parts.slice(0, -2).join(' '))
-        if (![...byWork.values()].some((h) => h.clean) && parts.length >= 3) await tryExtra(parts.slice(0, -1).join(' '))
+        if (!hasClean() && parts.length >= 3) await tryExtra(parts.slice(0, -1).join(' '))
       }
       for (const h of [...byWork.values()].sort((a, b) => b.rank - a.rank).slice(0, maxResults + 2)) push(h.id, 'manual_search')
     }
@@ -457,7 +457,18 @@ export async function searchGoodreads(query, settings, manual, maxResults) {
     // Fall back to "Title Author" only when title-only did not yield an author-matching book (e.g. generic one-word titles).
     if (author && ![...byWork.values()].some((h) => h.good)) {
       const last = author.split(/\s+/).pop() || ''
-      const fallbacks = titleVariants[0] ? [`${titleVariants[0]} ${author}`, ...(last && fold(last) !== fold(author) ? [`${titleVariants[0]} ${last}`] : [])] : []
+      const authorForms = last && fold(last) !== fold(author) ? [author, last] : [author]
+      const seenQ = new Set()
+      const fallbacks = []
+      for (const t of titleVariants.slice(0, 3)) {
+        for (const a of authorForms) {
+          const q = `${t} ${a}`
+          if (!seenQ.has(fold(q))) {
+            seenQ.add(fold(q))
+            fallbacks.push(q)
+          }
+        }
+      }
       for (const q of fallbacks) {
         collect(await autocomplete(q))
         if ([...byWork.values()].some((h) => h.good)) break
