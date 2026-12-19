@@ -108,7 +108,7 @@ export function embedMetadata(pkg, draft, original, epub3, keepUniqueId = false)
   const authors = (draft.authors || []).map(normalizeAuthor).filter(Boolean)
   const oldCreators = kids(md, 'creator').filter((c) => ['', 'aut'].includes(roleOf(md, c)))
   const rawAuthors = oldCreators.map((c) => c.textContent.trim()).filter(Boolean)
-  if (authors.length && !sameList(authors, rawAuthors)) {
+  if (!sameList(authors, rawAuthors)) {
     const doomed = new Set(oldCreators.flatMap((c) => [c, ...refinesOf(md, attr(c, 'id'))]))
     const anchor = oldCreators.length ? nextKept(oldCreators[0], doomed) : first('title')?.nextElementSibling || null
     for (const d of doomed) drop(d)
@@ -130,15 +130,24 @@ export function embedMetadata(pkg, draft, original, epub3, keepUniqueId = false)
     changed = true
   }
 
-  const description = (draft.description || '').trim()
-  if (description && description !== (original.description || '').trim()) setDc('description', description)
+  const refined = (el) => [el, ...refinesOf(md, attr(el, 'id'))]
+  /** Writes the element's text, or takes the element out when it was emptied. */
+  const setOptional = (local, text, was) => {
+    if (text === was) return
+    if (text) return setDc(local, text)
+    for (const el of kids(md, local).flatMap(refined)) drop(el)
+    changed = true
+  }
 
-  const publisher = (draft.publisher || '').trim()
-  const rawPublisher = (first('publisher')?.textContent || '').trim()
-  if (publisher && publisher !== rawPublisher) setDc('publisher', publisher)
+  setOptional('description', (draft.description || '').trim(), (original.description || '').trim())
+
+  setOptional('publisher', (draft.publisher || '').trim(), (first('publisher')?.textContent || '').trim())
 
   const published = (draft.published || '').trim()
-  if (published && published !== (original.published || '')) {
+  if (!published && original.published) {
+    for (const el of kids(md, 'date').filter((d) => ['', 'publication'].includes((attr(d, 'event') || '').toLowerCase())).flatMap(refined)) drop(el)
+    changed = true
+  } else if (published && published !== (original.published || '')) {
     const dates = kids(md, 'date')
     const el = dates.find((d) => (attr(d, 'event') || '').toLowerCase() === 'publication') || dates.find((d) => !attr(d, 'event'))
     if (el) el.textContent = published

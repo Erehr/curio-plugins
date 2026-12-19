@@ -237,12 +237,13 @@ async function rewrite(book, draft, coverBlob, settings) {
     if (!files.has(zipPath(opfPath, attr(ref, 'href') || ''))) ref.remove()
   }
   if (epub3) touchModified(pkg)
-  files.set(opfPath, bytesOf(serializeOpf(doc)))
+  const opf = serializeOpf(doc)
+  files.set(opfPath, bytesOf(opf))
 
   const mimetype = files.get('mimetype') || bytesOf('application/epub+zip')
   files.delete('mimetype')
   const bytes = await zip([['mimetype', mimetype, { store: true }], ...[...files].map(([n, b]) => [n, b])])
-  return { bytes, report }
+  return { bytes, report, info: readPackage(xmlDoc(opf)).info }
 }
 
 const dataUrl = (blob) =>
@@ -289,16 +290,17 @@ const blank = (v) => v == null || v === '' || (Array.isArray(v) && !v.length)
 
 /**
  * The item.update fields for what changed from the book's own metadata, so the rest keeps what Reader read or the user typed.
- * When the file now holds the change, a field is cleared instead (null), and Reader reads it from the new file.
+ * `file` is the metadata of the rewritten file, if there is one: a field it holds as wanted is cleared instead (null), and Reader reads it from the new file.
  */
-export function curioChanges(draft, epub, fileHolds) {
+export function curioChanges(draft, epub, file) {
   const want = fieldsOf(draft, true)
   const had = fieldsOf(epub, false)
+  const now = file && fieldsOf(file, false)
   const fields = {}
   const kept = []
   for (const k of Object.keys(want)) {
     if (same(want[k], had[k])) continue
-    if (fileHolds) fields[k] = null
+    if (now && same(want[k], now[k])) fields[k] = null
     else if (!blank(want[k])) fields[k] = want[k]
     // a cleared value would come back from the file, which still has it
     else kept.push(LABELS[k])
@@ -315,6 +317,7 @@ export async function applyBook(book, { draft, coverUrl }, settings) {
   const rewriting = polishTouchesFile(settings.polish)
   let report = null
   let fileReplaced = false
+  let fileInfo = null
   try {
     const coverBlob = coverUrl ? await fetchCover(coverUrl) : null
     if (coverUrl && !coverBlob) notes.push('The new cover could not be downloaded.')
@@ -327,17 +330,22 @@ export async function applyBook(book, { draft, coverUrl }, settings) {
       const answer = await res.json().catch(() => null)
       if (!res.ok || answer?.error) throw new Error(answer?.error?.message || `The file could not be replaced (${res.status})`)
       fileReplaced = true
+      fileInfo = out.info
     }
     if (draft) {
       const fileHolds = fileReplaced && !!report?.metadata_embedded
-      const { fields, kept } = curioChanges(draft, book.epub, fileHolds)
+      const { fields, kept } = curioChanges(draft, book.epub, fileInfo)
       const known = new Set(((await curio.field.list().catch(() => [])) || []).map((f) => f.key))
       const writable = Object.fromEntries(Object.entries(fields).filter(([k]) => known.has(k)))
-      if (kept.length) notes.push(`Curio keeps the book's ${kept.join(', ')}: turn on Embed metadata to remove ${kept.length === 1 ? 'it' : 'them'} from the file too.`)
+      if (kept.length) notes.push(fileInfo && settings.polish.embed_metadata ? `An EPUB can't be without its ${kept.join(' and ')}, so the book keeps what it had.` : `Curio keeps the book's ${kept.join(', ')}: turn on Embed metadata to remove ${kept.length === 1 ? 'it' : 'them'} from the file too.`)
       const update = { id: book.id }
       if (Object.keys(writable).length) update.fields = writable
-      // the description goes into notes only when there are none, as Reader does
-      if (!fileHolds && draft.description?.trim() && !book.annotation?.trim()) update.annotation = draft.description.trim()
+      // the description goes into notes only when there are none, as Reader does; they may have been written since the book was opened here
+      if (!fileHolds && draft.description?.trim() && !book.annotation?.trim()) {
+        const current = (await curio.item.get({ id: book.id })).annotation
+        if (current?.trim()) notes.push('The item has notes now, so the description was left out.')
+        else Object.assign(update, { annotation: draft.description.trim(), annotationIfEmpty: true })
+      }
       if (update.fields || update.annotation) await curio.item.update(update)
     }
     // PUT replace already invalidates and regenerates the thumbnail from the embedded cover; only set a custom thumbnail otherwise

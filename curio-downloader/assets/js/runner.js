@@ -297,8 +297,10 @@ async function tryExpandPlaylist(data, cfg, yt, state, useExtCookies) {
 
   const isEntry = (line) => line.trim().startsWith('CURIO_ENTRY:')
   const heard = []
+  let log = ''
   const finished = await waitForJob(run.job, (pipe, line) => {
     if (pipe === 'stdout' && isEntry(line)) heard.push(line)
+    else if (pipe === 'stderr' && line.trim()) log = appendLog(log, line.trim())
   })
   if (state.cancelled || finished.state === 'cancelled') return true
   // the first lines may come before anyone listens, and the result keeps only the last lines of a long list
@@ -311,6 +313,13 @@ async function tryExpandPlaylist(data, cfg, yt, state, useExtCookies) {
     } catch {
       /* ignore malformed entry */
     }
+  }
+  // a scan that stopped early names only the first entries: the download stays, to be tried again
+  if (finished.state !== 'done' && rawEntries.length) {
+    if (!log && finished.result?.stderr) log = appendLog(log, String(finished.result.stderr).trim())
+    const reason = describeError(finished.error || t('downloader.error.toolFailed', { tool: 'yt-dlp' }), log, useExtCookies ? '' : cookiesBrowser, useExtCookies)
+    await curio.download.finish({ id, error: t('downloader.error.playlistPartly', { count: rawEntries.length.toLocaleString(), reason }, rawEntries.length), log })
+    return true
   }
   if (rawEntries.length <= 1) return false
 

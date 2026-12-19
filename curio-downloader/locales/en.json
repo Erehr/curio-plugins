@@ -13,6 +13,7 @@
     },
     "error": {
       "failed": "Download failed",
+      "playlistPartly": "Only {count} entry of the playlist was read, so none were added. {reason} | Only {count} entries of the playlist were read, so none were added. {reason}",
       "toolFailed": "{tool} failed",
       "noInfo": "Could not fetch video info",
       "noFiles": "{tool} finished without producing any files",

@@ -259,13 +259,14 @@ function draftFromCandidate(c, ep) {
   if (!c) return null
   return {
     title: c.title || '',
-    authors: [...(c.authors || [])],
+    authors: [...(c.authors?.length ? c.authors : ep?.authors || [])],
     series: c.series || '',
     series_index: c.series_index ?? null,
-    published: c.published || '',
+    // what the source doesn't know stays as the book has it; a field emptied in the review is taken out
+    published: c.published || ep?.published || '',
     publisher: c.publisher || ep?.publisher || '',
     language: c.language || ep?.language || '',
-    description: c.description || '',
+    description: c.description || ep?.description || '',
     genres: [...(c.genres || [])],
     identifiers: {
       goodreads: c.identifiers?.goodreads || '',
