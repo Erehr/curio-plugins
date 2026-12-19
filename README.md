@@ -94,8 +94,4 @@ These three plugins also serve as real-world references for Curio's plugin platf
 
 ## Credits and License
 
-All plugins in this repository are free software under the **GNU General Public License v3.0** ([LICENSE](LICENSE)), matching Curio itself. Vendored third-party libraries retain their own licenses, included inside each plugin's `assets/vendor/` directory:
-
-| Library | Used in | License |
-|---|---|---|
-| [three.js](https://threejs.org/) | `curio-models` | MIT |
+All plugins in this repository are free software under the **GNU General Public License v3.0** ([LICENSE](LICENSE)), matching Curio itself.
