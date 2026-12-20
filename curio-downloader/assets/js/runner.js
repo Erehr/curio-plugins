@@ -25,8 +25,14 @@ curio.on('plugin.downloadCancel', ({ data }) => {
   if (entry.job) curio.job.cancel({ job: entry.job }).catch(() => {})
 })
 
+const ANSI_RE = new RegExp('\\x1b\\[[0-9;?]*[ -/]*[@-~]', 'g')
+function stripAnsi(s) {
+  return String(s || '').replace(ANSI_RE, '')
+}
+
 function appendLog(buf, line) {
-  const next = buf ? `${buf}\n${line}` : line
+  const clean = stripAnsi(line)
+  const next = buf ? `${buf}\n${clean}` : clean
   return next.length > LOG_LIMIT ? next.slice(next.length - LOG_LIMIT) : next
 }
 
@@ -138,7 +144,8 @@ function browserLabel(b) {
 
 /** Turns common Windows Chromium cookie-lock and Reddit auth failures into clear, actionable error messages. */
 function describeError(rawError, log, cookiesBrowser, useExtCookies) {
-  const combined = `${rawError || ''}\n${log || ''}`
+  const cleanError = stripAnsi(rawError).trim()
+  const combined = `${cleanError}\n${log || ''}`
   if (cookiesBrowser && CHROMIUM_BROWSERS.has(cookiesBrowser) && /Permission denied|Could not copy|App-Bound|DPAPI|failed to decrypt/i.test(combined)) {
     return t('downloader.error.browserCookies', { browser: browserLabel(cookiesBrowser) })
   }
@@ -146,7 +153,7 @@ function describeError(rawError, log, cookiesBrowser, useExtCookies) {
     if (useExtCookies) return t('downloader.error.redditCookies')
     return t('downloader.error.redditLogin')
   }
-  return rawError || t('downloader.error.failed')
+  return cleanError || t('downloader.error.failed')
 }
 
 /** Subtitle files as companions of their video: plain English under the video's own name, where Curio's player looks, the others with their language. */
@@ -173,13 +180,13 @@ async function finishWith(id, finished, imported, seen, log, cookiesBrowser, use
   return curio.download.finish({ id })
 }
 
-/** Classifies a YouTube URL so auto-generated Mix/Radio links (`list=RD...` or `start_radio=1`) stay single videos while real playlists can expand. */
+/** Classifies a YouTube URL so auto-generated Mix/Radio links (`list=RD...` or `start_radio=1`) stay single videos while real playlists and channels can expand. */
 function inspectYouTubeUrl(raw) {
   try {
     const u = new URL(raw)
     const host = u.hostname.toLowerCase().replace(/^(?:www\.|m\.)/, '')
     const isYt = host === 'youtube.com' || host === 'youtu.be' || host === 'music.youtube.com'
-    if (!isYt) return { isYt: false, videoId: null, isAutoMix: false, isPlaylistPage: false, isRealPlaylist: false, cleanSingleUrl: raw }
+    if (!isYt) return { isYt: false, videoId: null, isAutoMix: false, isPlaylistPage: false, isRealPlaylist: false, isChannel: false, cleanSingleUrl: raw }
     let videoId = null
     if (host === 'youtu.be') videoId = u.pathname.split('/').filter(Boolean)[0] || null
     else if (u.pathname === '/watch') videoId = u.searchParams.get('v')
@@ -189,6 +196,7 @@ function inspectYouTubeUrl(raw) {
     const isAutoMix = !!list && (startRadio || /^RD/i.test(list))
     const isPlaylistPage = u.pathname === '/playlist' && !!list && !isAutoMix
     const isRealPlaylist = isPlaylistPage || (!!list && !isAutoMix)
+    const isChannel = !videoId && /^\/(?:@[^/]+|channel\/[^/]+|c\/[^/]+|user\/[^/]+)(?:\/(?:videos|shorts|streams|live|featured|podcasts|releases)?)?\/?$/i.test(u.pathname)
     let cleanSingleUrl = raw
     if (videoId && (isAutoMix || !isRealPlaylist)) {
       const clean = new URL(u.toString())
@@ -198,9 +206,9 @@ function inspectYouTubeUrl(raw) {
       clean.searchParams.delete('pp')
       cleanSingleUrl = clean.toString()
     }
-    return { isYt: true, videoId, isAutoMix, isPlaylistPage, isRealPlaylist, cleanSingleUrl }
+    return { isYt: true, videoId, isAutoMix, isPlaylistPage, isRealPlaylist, isChannel, cleanSingleUrl }
   } catch {
-    return { isYt: false, videoId: null, isAutoMix: false, isPlaylistPage: false, isRealPlaylist: false, cleanSingleUrl: raw }
+    return { isYt: false, videoId: null, isAutoMix: false, isPlaylistPage: false, isRealPlaylist: false, isChannel: false, cleanSingleUrl: raw }
   }
 }
 
@@ -264,11 +272,13 @@ function formatBytes(b) {
   return `${Math.round(n)} B`
 }
 
-/** Expands a playlist into separate queue rows via compact per-entry `--print` lines so large playlists never hit process output line limits. */
+const EXPAND_LIMIT = 5000
+
+/** Expands a playlist or channel into separate queue rows via compact per-entry `--print` lines so large lists never hit process output line limits. */
 async function tryExpandPlaylist(data, cfg, yt, state, useExtCookies) {
   const { id, url } = data
   const looksMulti = /\/(?:playlist|playlists|sets|album|albums|collection|collections)(?:\/|$|\?)/i.test(url)
-  const shouldProbe = !data.expanded && !yt.isAutoMix && (yt.isRealPlaylist || (!yt.isYt && looksMulti))
+  const shouldProbe = !data.expanded && !yt.isAutoMix && (yt.isRealPlaylist || yt.isChannel || (!yt.isYt && looksMulti))
   if (!shouldProbe) return false
 
   const args = [
@@ -276,7 +286,7 @@ async function tryExpandPlaylist(data, cfg, yt, state, useExtCookies) {
     '--no-warnings',
     '--no-color',
     '--print',
-    'CURIO_ENTRY:{"id":%(id|null)j,"url":%(url|null)j,"webpage_url":%(webpage_url|null)j,"title":%(title|null)j,"duration":%(duration|null)j,"uploader":%(uploader|null)j,"channel":%(channel|null)j,"thumbnail":%(thumbnail|null)j}',
+    'CURIO_ENTRY:{"id":%(id|null)j,"url":%(url|null)j,"webpage_url":%(webpage_url|null)j,"title":%(title|null)j,"duration":%(duration|null)j,"uploader":%(uploader|null)j,"channel":%(channel|null)j,"playlist_uploader":%(playlist_uploader|null)j,"playlist_channel":%(playlist_channel|null)j,"thumbnail":%(thumbnail|null)j}',
   ]
   const cookiesBrowser = cookieBrowserOf(cfg)
   if (useExtCookies) args.push('--cookies', '{cookies}')
@@ -324,12 +334,14 @@ async function tryExpandPlaylist(data, cfg, yt, state, useExtCookies) {
   if (rawEntries.length <= 1) return false
 
   const entries = []
+  const seenUrls = new Set()
   for (const e of rawEntries) {
     if (e.title === '[Deleted video]' || e.title === '[Private video]') continue
     const entryUrl = pickEntryUrl(e, yt.isYt)
-    if (!entryUrl) continue
+    if (!entryUrl || seenUrls.has(entryUrl)) continue
+    seenUrls.add(entryUrl)
     const dur = formatDuration(e.duration)
-    const uploader = typeof e.uploader === 'string' && e.uploader.trim() ? e.uploader.trim() : typeof e.channel === 'string' && e.channel.trim() ? e.channel.trim() : ''
+    const uploader = [e.uploader, e.channel, e.playlist_uploader, e.playlist_channel].find((x) => typeof x === 'string' && x.trim())?.trim() || ''
     const metaParts = [uploader, dur].filter(Boolean)
     entries.push({
       url: entryUrl,
@@ -337,6 +349,7 @@ async function tryExpandPlaylist(data, cfg, yt, state, useExtCookies) {
       thumbnail: pickEntryThumb(e, yt.isYt),
       statusText: metaParts.length ? metaParts.join(' · ') : undefined,
     })
+    if (entries.length >= EXPAND_LIMIT) break
   }
   if (entries.length <= 1) return false
 
@@ -474,6 +487,7 @@ async function runYtDlp(data, settings, state, fallbackFrom = null) {
     '--newline',
     '--no-color',
     '--progress',
+    '--continue',
     '--no-overwrites',
     '-o', '%(title).180B [%(id)s].%(ext)s',
     '--progress-template', 'download:CURIO_PROG:{"done":%(progress.downloaded_bytes|null)j,"total":%(progress.total_bytes|null)j,"est":%(progress.total_bytes_estimate|null)j,"speed":%(progress._speed_str|null)j,"title":%(info.title|null)j}',
@@ -522,7 +536,7 @@ async function runYtDlp(data, settings, state, fallbackFrom = null) {
   await curio.download.progress({ id, text: t(fallbackFrom ? 'downloader.state.trying' : 'downloader.state.starting', { tool: 'yt-dlp' }) })
   if (state.cancelled) return
 
-  const run = await curio.process.run({ tool: 'yt-dlp', args, wait: false, timeout: RUN_SECONDS, title: targetUrl, ...(useExtCookies ? { download: id } : {}) })
+  const run = await curio.process.run({ tool: 'yt-dlp', args, wait: false, timeout: RUN_SECONDS, title: targetUrl, download: id })
   state.job = run.job
   const check = await curio.download.progress({ id, job: run.job, text: t('downloader.state.info') })
   if (state.cancelled || check?.cancelled) {
@@ -700,7 +714,7 @@ async function runGalleryDl(data, settings, state) {
   await curio.download.progress({ id, text: t('downloader.state.starting', { tool: 'gallery-dl' }) })
   if (state.cancelled) return
 
-  const run = await curio.process.run({ tool: 'gallery-dl', args, wait: false, timeout: RUN_SECONDS, title: url, ...(useExtCookies ? { download: id } : {}) })
+  const run = await curio.process.run({ tool: 'gallery-dl', args, wait: false, timeout: RUN_SECONDS, title: url, download: id })
   state.job = run.job
   const check = await curio.download.progress({ id, job: run.job, text: t('downloader.state.scanning') })
   if (state.cancelled || check?.cancelled) {
