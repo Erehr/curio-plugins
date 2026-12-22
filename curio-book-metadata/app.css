@@ -97,3 +97,6 @@
 
 textarea.desc-area { min-height: 7.5rem; line-height: 1.5; resize: vertical; width: 100%; padding: calc(0.5rem * var(--g)) calc(0.65rem * var(--g)) !important; }
 .rename-preview { padding: calc(0.45rem * var(--g)) calc(0.65rem * var(--g)); border-radius: calc(6px * var(--r)); background: var(--input); border: 1px solid var(--input-border); font-family: var(--mono-font); font-size: 0.85rem; color: var(--text-muted); word-break: break-all; }
+
+/* On a phone the open book's details take the list's place */
+@media (max-width: 620px) { .book-list-pane:not(.wide) { display: none; } }
