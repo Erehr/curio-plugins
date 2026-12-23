@@ -608,6 +608,8 @@ function updateControls() {
   const applied = state.books.filter((b) => b.status === 'applied').length
 
   $('scope-count').textContent = `${n} EPUB${n === 1 ? '' : 's'}`
+  // where the options come over the page, they are what there is to see until there are books
+  if ($('empty-state').hidden !== n > 0) $('app').classList.toggle('side-open', !n)
   $('empty-state').hidden = n > 0
   $('split-view').hidden = n === 0
   $('results-bar').hidden = n === 0
