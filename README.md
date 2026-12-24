@@ -31,7 +31,7 @@ Each top-level directory in this repository is a standalone plugin for [**Curio*
 | Plugin | Folder | Formats | Highlights |
 |---|---|---|---|
 | **Book Metadata** | [`curio-book-metadata`](curio-book-metadata/) | `epub` | Fetches book metadata and high-resolution covers from Goodreads, Apple Books, Open Library and Google Books with side-by-side diff review, optional EPUB polishing and template renaming. |
-| **AI Generation** | [`curio-ai-generated`](curio-ai-generated/) | Images (`png`, `jpg`, `webp`, `heic`, `avif`, RAW…) & models (`safetensors`, `sft`, `ckpt`, `gguf`) | Extracts A1111/Forge, ComfyUI & NovelAI prompts/LoRAs, groups model previews & Civitai sidecars, downloads images, posts & models from Civitai, and reverse-searches matching images from a model file. |
+| **AI Generation** | [`curio-ai-generated`](curio-ai-generated/) | Images (`png`, `jpg`, `webp`, `heic`, `avif`, RAW…) & models (`safetensors`, `sft`, `ckpt`, `gguf`) | Extracts A1111/Forge, ComfyUI & NovelAI prompts/LoRAs, groups model previews & Civitai sidecars, downloads images, posts, user profiles & models from Civitai, and reverse-searches matching images from a model file. |
 | **Downloader** | [`curio-downloader`](curio-downloader/) | Video, audio & image galleries (`yt-dlp`, `gallery-dl`) | Integrates `yt-dlp` and `gallery-dl` into Curio's **Downloads** window with live progress, per-downloader toggles and embedded quality/format settings. |
 
 ### Book Metadata (`curio-book-metadata`)
@@ -42,7 +42,7 @@ Each top-level directory in this repository is a standalone plugin for [**Curio*
 ### AI Generation (`curio-ai-generated`)
 - **Prompt & parameter extraction**: Reads generation parameters embedded by Stable Diffusion WebUI (A1111, Forge), ComfyUI, and NovelAI into `prompt`, `negative_prompt`, `model`, `model_hash`, `vae`, paired `lora` + `lora_strength`, `sampler`, `scheduler`, `steps`, `cfg`, `seed`, `denoise`, `clip_skip`, and `software`.
 - **Model weight management**: Recognizes `.safetensors`, `.sft`, `.ckpt`, and `.gguf` files, groups sibling preview images (as cover) and Civitai JSON metadata sidecars, and indexes `model_type`, `base_model`, `model_version`, `creator`, and `trigger_words`.
-- **Civitai downloader**: Downloads Civitai images, posts and model/LoRA files (with format/precision selection, cover preview and `.metadata.json` companions) directly through Curio's **Downloads** window.
+- **Civitai downloader**: Downloads Civitai images, posts, user profiles (`/user/<name>`, or only its `/images` or `/videos`, up to 5,000 at a time) and model/LoRA files (with format/precision selection, cover preview and `.metadata.json` companions) directly through Curio's **Downloads** window. Images and videos get their artist, generation settings with model and LoRA names, page address and, unless switched off, Civitai tags.
 - **Cross-lookup**: Opening a checkpoint or LoRA file jumps straight to all images in your library generated with that model (`open.show_with`).
 
 ### Downloader (`curio-downloader`)

@@ -16,14 +16,17 @@
       "patterns": [
         "https://civitai.com/images/*",
         "https://civitai.com/posts/*",
+        "https://civitai.com/user/*",
         "https://civitai.com/models/*",
         "https://civitai.com/api/download/models/*",
         "https://civitai.red/images/*",
         "https://civitai.red/posts/*",
+        "https://civitai.red/user/*",
         "https://civitai.red/models/*",
         "https://civitai.red/api/download/models/*",
         "https://civitai.green/images/*",
         "https://civitai.green/posts/*",
+        "https://civitai.green/user/*",
         "https://civitai.green/models/*",
         "https://civitai.green/api/download/models/*"
       ],
@@ -60,6 +63,7 @@
             { "value": "int4", "label": "INT4" }
           ]
         },
+        { "key": "saveTags", "label": "Add an image's Civitai tags and base model as tags", "kind": "boolean", "default": true },
         { "key": "savePreview", "label": "Save model preview image as cover", "kind": "boolean", "default": true },
         { "key": "saveMetadata", "label": "Save LoRA Manager metadata (.metadata.json)", "kind": "boolean", "default": true }
       ],
@@ -68,6 +72,7 @@
     }
   ],
   "fields": [
+    { "key": "artist", "label": "Artist", "type": "text", "widget": "row" },
     { "key": "prompt", "label": "Prompt", "type": "text", "widget": "block", "description": "Positive prompt" },
     { "key": "negative_prompt", "label": "Negative prompt", "type": "text", "widget": "block", "description": "Negative prompt" },
     { "key": "model", "label": "Model", "type": "text", "description": "Checkpoint name" },

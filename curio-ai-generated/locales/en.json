@@ -123,6 +123,9 @@
               "int4": "INT4"
             }
           },
+          "saveTags": {
+            "label": "Add an image's Civitai tags and base model as tags"
+          },
           "savePreview": {
             "label": "Save model preview image as cover"
           },

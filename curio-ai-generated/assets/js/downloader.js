@@ -1,8 +1,10 @@
-// Hidden downloader runner for Civitai images, posts and models/LoRAs using Curio's scoped download.request, download.expand and download.fetch APIs.
-import { buildModelPackage, imageNsfwLevel, isMatureOrigin, mapImageFields, mediaExtFromUrl, originalMediaUrl, parseCivitaiUrl, previewThumbUrl, selectModelFile } from './civitai.js'
+// Hidden downloader runner for Civitai images, posts, users and models/LoRAs using Curio's scoped download.expand and download.fetch APIs.
+import { buildModelPackage, imageNsfwLevel, imageTags, isMatureOrigin, mapImageFields, mediaExtFromUrl, originalMediaUrl, parseCivitaiUrl, previewThumbUrl, selectModelFile, unnamedVersions } from './civitai.js'
+import { createClient } from './civitaiClient.js'
 import { fromExif, fromTextChunks } from './pictures.js'
 
 const curio = Curio.connect()
+const client = createClient(curio)
 const cancelledIds = new Set()
 
 curio.on('plugin.downloadCancel', ({ data }) => {
@@ -16,32 +18,16 @@ function authHeaders(cfg) {
   return headers
 }
 
-async function apiJson(id, url, cfg, useCookies) {
-  const res = await curio.download.request({ id, url, headers: authHeaders(cfg), useCookies })
-  if (res.status < 200 || res.status >= 300) {
-    throw new Error(`Civitai returned HTTP ${res.status}`)
-  }
-  if (res.json != null) return res.json
-  try {
-    return JSON.parse(res.body)
-  } catch {
-    throw new Error('Civitai returned an unexpected response')
-  }
+/** How to ask Civitai for `data`'s download: `open` as anyone, `own` with the person's API key and browser cookies. */
+function access(data, cfg) {
+  const onWait = () => curio.download.progress({ id: data.id, text: "Waiting for Civitai's request limit" }).catch(() => {})
+  const apiKey = String(cfg?.apiKey || '').trim()
+  return { open: { onWait }, own: apiKey || data.hasCookies ? { onWait, apiKey, cookiesOf: data.hasCookies ? data.id : null } : null }
 }
 
-async function fetchGenerationData(id, origin, imageId, cfg, useCookies) {
-  const input = encodeURIComponent(JSON.stringify({ json: { id: imageId } }))
-  const url = `${origin}/api/trpc/image.getGenerationData?input=${input}`
-  try {
-    const res = await curio.download.request({ id, url, headers: authHeaders(cfg), useCookies })
-    if (res.status >= 200 && res.status < 300) {
-      const parsed = res.json ?? JSON.parse(res.body)
-      return parsed?.result?.data?.json || null
-    }
-  } catch {
-    /* optional enrichment: /api/v1/images meta still applies */
-  }
-  return null
+async function apiJson(url, data, cfg) {
+  const { open, own } = access(data, cfg)
+  return (await client.getJson(url, own || open)).json
 }
 
 function formatSizeKB(kb) {
@@ -60,9 +46,12 @@ async function downloadImage(data, parsed, cfg) {
   await curio.download.progress({ id, text: 'Fetching image metadata' })
   if (cancelledIds.has(id)) return
 
-  const list = await apiJson(id, `${parsed.origin}/api/v1/images?imageId=${parsed.id}&withMeta=true&browsingLevel=31&nsfw=X`, cfg, useCookies)
-  const item = Array.isArray(list?.items) ? list.items.find((x) => Number(x.id) === parsed.id) || list.items[0] : null
-  if (!item?.url) throw new Error('Civitai image not found (may require an API key or browser cookies for gated content)')
+  const { open, own } = access(data, cfg)
+  let item = await client.image(parsed.origin, parsed.id, open)
+  // what Civitai keeps from the public it may still show this person
+  if (!item && own) item = (await client.list(parsed.origin, `imageId=${parsed.id}&withMeta=true&withTags=true`, { ...own, most: 1, stopped: () => cancelledIds.has(id) })).images[0]
+  if (cancelledIds.has(id)) return
+  if (!item) throw new Error('Civitai image not found (may require an API key or browser cookies for gated content)')
 
   const thumb = previewThumbUrl(item.url)
   const title = item.username ? `Civitai #${parsed.id} by ${item.username}` : `Civitai #${parsed.id}`
@@ -80,10 +69,9 @@ async function downloadImage(data, parsed, cfg) {
   await curio.download.progress({ id, title, thumbnail: thumb, text: 'Reading generation settings' }).catch(() => {})
   if (cancelledIds.has(id)) return
 
-  const genData = await fetchGenerationData(id, parsed.origin, parsed.id, cfg, useCookies)
+  const apiFields = mapImageFields(item, await client.versionNames(parsed.origin, unnamedVersions(item), open))
   if (cancelledIds.has(id)) return
 
-  const apiFields = mapImageFields(item, genData)
   const filename = `civitai_${parsed.id}${ext}`
 
   const res = await curio.download.fetch({
@@ -94,34 +82,46 @@ async function downloadImage(data, parsed, cfg) {
     useCookies,
     name: title,
     sourceUrl: `${parsed.origin}/images/${parsed.id}`,
+    tags: cfg.saveTags === false ? [] : imageTags(item),
+    // set by hand, as the files of images made on Civitai name "ai" as their artist
+    fields: item.username ? { artist: item.username } : undefined,
   })
   if (cancelledIds.has(id)) return
 
   const itemId = res?.ids?.[0]
   if (itemId && Object.keys(apiFields).length) {
     // Let an embedded ComfyUI/A1111 workflow or caller-supplied fields win; fill only indexed fields the item lacks.
-    const embeddedKeys = new Set()
+    const embedded = new Map()
+    // what some files say in place of a sampler
+    const known = (v) => v !== 'Undefined'
     if (ext === '.png') {
       const { chunks } = await curio.call('item.pngText', { id: itemId }).catch(() => ({ chunks: {} }))
-      for (const [k] of fromTextChunks(chunks || {})) embeddedKeys.add(k)
+      for (const [k, v] of fromTextChunks(chunks || {})) if (known(v)) embedded.set(k, v)
     }
     const { tags } = await curio.call('item.exif', { id: itemId }).catch(() => ({ tags: {} }))
-    for (const [k] of fromExif(tags || {})) embeddedKeys.add(k)
+    for (const [k, v] of fromExif(tags || {})) if (known(v)) embedded.set(k, v)
 
     const [defs, existing] = await Promise.all([
       curio.field.list().catch(() => null),
       curio.item.get({ id: itemId }).catch(() => null),
     ])
     const indexedKeys = Array.isArray(defs) ? new Set(defs.filter((f) => f && f.indexed !== false).map((f) => f.key)) : null
-    const existingKeys = new Set(Object.keys(existing?.fields || {}))
+    const given = data.place?.fields || {}
+    const existingKeys = new Set(Object.keys(existing?.fields || {}).filter((k) => known(existing.fields[k])))
+    // the file of an image made on Civitai names only the LoRAs its prompt mentions, not those chosen there
+    const ownLoras = embedded.get('lora')?.length || 0
+    const moreLoras = !('lora' in given) && !('lora_strength' in given) && (apiFields.lora?.length > ownLoras || (apiFields.software === 'Civitai' && apiFields.lora?.length === ownLoras))
 
     const fill = {}
     for (const [k, v] of Object.entries(apiFields)) {
       if (indexedKeys && !indexedKeys.has(k)) continue
       if (k === 'lora_strength' && indexedKeys && !indexedKeys.has('lora')) continue
-      if (embeddedKeys.has(k) || existingKeys.has(k)) continue
-      if (k === 'lora_strength' && (embeddedKeys.has('lora') || existingKeys.has('lora'))) continue
-      if (k === 'software' && v === 'Civitai' && embeddedKeys.size > 0) continue
+      if (k === 'lora' || k === 'lora_strength') {
+        if (moreLoras) fill[k] = v
+        continue
+      }
+      if (embedded.has(k) || existingKeys.has(k)) continue
+      if (k === 'software' && v === 'Civitai' && embedded.size > 0) continue
       fill[k] = v
     }
     if (Object.keys(fill).length) {
@@ -137,39 +137,39 @@ async function downloadImage(data, parsed, cfg) {
   await curio.download.finish({ id })
 }
 
-// what one download can be expanded into, and the pages of 100 that make it
+// what one download can be expanded into
 const POST_MOST = 500
+const USER_MOST = 5000
 
-async function postImages(id, parsed, cfg, useCookies) {
-  const all = new Map()
-  let cursor = null
-  do {
-    const url = `${parsed.origin}/api/v1/images?postId=${parsed.id}&browsingLevel=31&nsfw=X&limit=100${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`
-    const list = await apiJson(id, url, cfg, useCookies)
-    const before = all.size
-    for (const x of Array.isArray(list?.items) ? list.items : []) if (x?.id && x?.url) all.set(x.id, x)
-    cursor = all.size > before ? list?.metadata?.nextCursor ?? null : null
-  } while (cursor && all.size < POST_MOST && !cancelledIds.has(id))
-  return [...all.values()].slice(0, POST_MOST)
-}
-
-async function downloadPost(data, parsed, cfg) {
+/** Replaces the download of a post or user with one for each of its images and videos. */
+async function downloadAll(data, parsed, cfg) {
   const { id } = data
-  const useCookies = !!data.hasCookies
-  await curio.download.progress({ id, text: 'Fetching post images' })
+  const ofUser = parsed.kind === 'user'
+  const what = ofUser ? 'profile' : 'post'
+  await curio.download.progress({ id, ...(ofUser ? { title: `Civitai ${parsed.media} by ${parsed.user}` } : {}), text: ofUser ? 'Fetching profile' : 'Fetching post images' })
   if (cancelledIds.has(id)) return
 
-  const all = await postImages(id, parsed, cfg, useCookies)
+  const { open, own } = access(data, cfg)
+  const query = ofUser ? parsed.query : `postId=${parsed.id}`
+  const options = {
+    most: ofUser ? USER_MOST : POST_MOST,
+    stopped: () => cancelledIds.has(id),
+    onPage: (n) => curio.download.progress({ id, text: `${n.toLocaleString()} found` }).catch(() => {}),
+  }
+  let { images: all, more } = await client.list(parsed.origin, query, { ...options, ...open })
+  if (!all.length && own) ({ images: all, more } = await client.list(parsed.origin, query, { ...options, ...own }))
   if (cancelledIds.has(id)) return
+
   const sfw = !isMatureOrigin(parsed.origin) ? all.filter((x) => imageNsfwLevel(x) <= 2) : all
   const items = sfw.length ? sfw : all
-  if (!items.length) throw new Error('Civitai post has no downloadable images')
+  if (!items.length) throw new Error(ofUser ? `Civitai shows no ${parsed.media} by ${parsed.user} for this address` : 'Civitai post has no downloadable images')
 
   const left = all.length - items.length
   if (left) {
-    const said = left === 1 ? '1 mature image of this post was left out. Use its civitai.red address to download it.' : `${left} mature images of this post were left out. Use its civitai.red address to download them.`
+    const said = left === 1 ? `1 mature image of this ${what} was left out. Use its civitai.red address to download it.` : `${left.toLocaleString()} mature images of this ${what} were left out. Use its civitai.red address to download them.`
     curio.ui.notify({ text: said }).catch(() => {})
   }
+  if (ofUser && more) curio.ui.notify({ text: `Only the newest ${USER_MOST.toLocaleString()} ${parsed.media} by ${parsed.user} were added.` }).catch(() => {})
   if (items.length === 1) {
     return downloadImage(data, { kind: 'image', origin: parsed.origin, host: parsed.host, id: Number(items[0].id) }, cfg)
   }
@@ -183,6 +183,7 @@ async function downloadPost(data, parsed, cfg) {
       statusText: dims,
     }
   })
+  client.expect(items.map((x) => Number(x.id)))
   await curio.download.expand({ id, entries, ready: !!data.probe })
 }
 
@@ -195,12 +196,12 @@ async function downloadModel(data, parsed, cfg) {
   let model = null
   let version = null
   if (parsed.kind === 'modelVersion') {
-    version = await apiJson(id, `${parsed.origin}/api/v1/model-versions/${parsed.versionId}`, cfg, useCookies)
+    version = await apiJson(`${parsed.origin}/api/v1/model-versions/${parsed.versionId}`, data, cfg)
     if (version?.modelId) {
-      model = await apiJson(id, `${parsed.origin}/api/v1/models/${version.modelId}`, cfg, useCookies).catch(() => null)
+      model = await apiJson(`${parsed.origin}/api/v1/models/${version.modelId}`, data, cfg).catch(() => null)
     }
   } else {
-    model = await apiJson(id, `${parsed.origin}/api/v1/models/${parsed.modelId}`, cfg, useCookies)
+    model = await apiJson(`${parsed.origin}/api/v1/models/${parsed.modelId}`, data, cfg)
     const versions = Array.isArray(model?.modelVersions) ? model.modelVersions : []
     version = parsed.versionId ? versions.find((v) => Number(v.id) === parsed.versionId) || versions[0] : versions[0]
   }
@@ -254,11 +255,11 @@ curio.on('plugin.download', async ({ data }) => {
     const settings = (await curio.plugin.settings.get().catch(() => ({}))) || {}
     const cfg = settings.civitai || {}
     const parsed = parseCivitaiUrl(url)
-    if (!parsed) throw new Error('Unsupported Civitai address')
+    if (!parsed) throw new Error('Unsupported Civitai address. Of a user, only the profile, Images and Videos pages can be downloaded.')
     if (parsed.kind === 'model' || parsed.kind === 'modelVersion') {
       await downloadModel(data, parsed, cfg)
-    } else if (parsed.kind === 'post') {
-      await downloadPost(data, parsed, cfg)
+    } else if (parsed.kind === 'post' || parsed.kind === 'user') {
+      await downloadAll(data, parsed, cfg)
     } else {
       await downloadImage(data, parsed, cfg)
     }
