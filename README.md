@@ -43,18 +43,18 @@ Each top-level directory in this repository is a standalone plugin for [**Curio*
 - **Prompt & parameter extraction**: Reads generation parameters embedded by Stable Diffusion WebUI (A1111, Forge), ComfyUI, and NovelAI into `prompt`, `negative_prompt`, `model`, `model_hash`, `vae`, paired `lora` + `lora_strength`, `sampler`, `scheduler`, `steps`, `cfg`, `seed`, `denoise`, `clip_skip`, and `software`.
 - **Model weight management**: Recognizes `.safetensors`, `.sft`, `.ckpt`, and `.gguf` files, groups sibling preview images (as cover) and Civitai JSON metadata sidecars, and indexes `model_type`, `base_model`, `model_version`, `creator`, and `trigger_words`.
 - **Civitai downloader**: Downloads Civitai images, posts, user profiles (`/user/<name>`, or only its `/images` or `/videos`, up to 5,000 at a time) and model/LoRA files (with format/precision selection, cover preview and `.metadata.json` companions) directly through Curio's **Downloads** window. Images and videos get their artist, generation settings with model and LoRA names, page address and, unless switched off, Civitai tags.
-- **Cross-lookup**: Opening a checkpoint or LoRA file jumps straight to all images in your library generated with that model (`open.show_with`).
+- **Cross-lookup**: Opening a checkpoint or LoRA file jumps straight to all images in the library generated with that model (`open.show_with`).
 
 ### Downloader (`curio-downloader`)
 - **Queue integration**: Registers `yt-dlp` (YouTube, Vimeo, Twitch, TikTok, SoundCloud, Bandcamp and more) and `gallery-dl` (Pixiv, X/Twitter, Instagram, ArtStation, DeviantArt, Danbooru, Bluesky, Reddit and more) directly inside Curio's **Downloads** window.
-- **Cross-platform, no binaries bundled**: Pure HTML and JavaScript invoking your installed `yt-dlp`, `gallery-dl` and optional `ffmpeg` from **Settings › Plugins › Tools**.
+- **Cross-platform, no binaries bundled**: Pure HTML and JavaScript invoking the installed `yt-dlp`, `gallery-dl` and optional `ffmpeg` from **Settings › Plugins › Tools**.
 - **Embedded controls**: Quality, format, video codec, subtitles, speed limit, request delay, browser cookies and extra-flag controls live directly inside the **Downloads** window. See [`curio-downloader/README.md`](curio-downloader/README.md).
 
 ---
 
 ## Installation
 
-You can install individual plugins directly from a cloned checkout or downloaded release archive:
+Install individual plugins directly from a cloned checkout or downloaded release archive:
 
 1. Open **Settings › Plugins** in Curio.
 2. Click **Add plugin folder** and select one of the plugin directories containing `plugin.json` (`curio-book-metadata`, `curio-ai-generated`, or `curio-downloader`).
@@ -77,7 +77,7 @@ Every plugin runs inside Curio's sandboxed `plugin://` runtime with only the per
 | `curio-ai-generated` | `library.read`, `files.read`, `files.write`, `metadata.write`, `network`, `cookies`, `ui` | `civitai.com`, `civitai.red`, `civitai.green` |
 | `curio-downloader` | `library.read`, `files.write`, `metadata.write`, `exec`, `cookies` | Runs system `yt-dlp` / `gallery-dl` |
 
-You can review or restrict any permission per library by expanding the plugin row in **Settings › Plugins**.
+Review or restrict any permission per library by expanding the plugin row in **Settings › Plugins**.
 
 ---
 
