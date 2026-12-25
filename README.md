@@ -87,8 +87,8 @@ These three plugins also serve as real-world references for Curio's plugin platf
 
 ## Related Repositories
 
-- [**Erehr/curio**](https://github.com/Erehr/curio) — Curio desktop app and [documentation](https://erehr.github.io/curio/).
-- [**Erehr/curio-extension**](https://github.com/Erehr/curio-extension) — **Send to Curio** browser extension for Chromium browsers.
+- [**Erehr/curio**](https://github.com/Erehr/curio) — Curio, its Android app and server, and [documentation](https://erehr.github.io/curio/).
+- [**Erehr/curio-extension**](https://github.com/Erehr/curio-extension) — **Send to Curio** browser extension for Chromium browsers and Firefox.
 
 ---
 
