@@ -19,7 +19,7 @@
       "noFiles": "{tool} finished without producing any files",
       "noImport": "Could not import downloaded files",
       "browserCookies": "Could not read {browser} cookies on Windows (Chromium locks and App-Bound-encrypts its cookie database). Switch Browser cookies to \"From extension\" and send via Send to Curio, or use Firefox.",
-      "redditCookies": "Reddit rejected the cookies for this post. Make sure you are logged into Reddit and cookies are enabled in Send to Curio.",
+      "redditCookies": "Reddit rejected the cookies for this post. Log in to Reddit and turn on cookies in Send to Curio.",
       "redditLogin": "Reddit requires login for this post. Send it via Send to Curio with cookies enabled (uncheck \"Save as link\"), or use Firefox cookies.",
       "stopped": "1 file added, then it stopped: {reason} | {count} files added, then it stopped: {reason}",
       "partly": "1 file added, {failed} could not be imported | {count} files added, {failed} could not be imported"
