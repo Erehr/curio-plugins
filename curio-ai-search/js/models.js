@@ -20,6 +20,15 @@ export const MODELS = [
     dim: 256,
     // image tokens, 70 being about what a 512 px thumbnail holds, and how many pictures at once are fastest on a graphics card
     details: [{ id: 'fast', tokens: 35, atOnce: 8 }, { id: 'standard', tokens: 70, atOnce: 4 }, { id: 'precise', tokens: 280, atOnce: 1 }],
+    // Scores of texts are far higher than those of pictures, and long or general texts are close to every search.
+    // A text loses `bias` times its score for the average of the `plain` searches, and `offset` brings the rest to the scale of pictures, where `unlike` is a picture that has nothing to do with the search.
+    texts: {
+      atOnce: 32,
+      bias: 0.5,
+      offset: 0.268,
+      unlike: 0.61,
+      plain: ['sky', 'a person', 'red', 'old building', 'text', 'music', 'food on a table', 'nature', 'work documents', 'night', 'portrait', 'abstract pattern', 'vehicle', 'family', 'holiday', 'dinosaur', 'blue car', 'city street', 'water', 'happy moment'],
+    },
   },
 ]
 
@@ -31,5 +40,8 @@ export async function fitted(model) {
 
 export const detailOf = (model, id) => model.details.find((d) => d.id === id) || model.details.find((d) => d.id === 'standard')
 
-/** Names everything a vector depends on: only vectors with the same key are compared. */
+/** Names everything a picture's vector depends on: only vectors with the same key are compared. */
 export const keyOf = (model, detail) => `${model.id}-${model.revision.slice(0, 7)}-${model.vectors}-${detail.tokens}-${model.dim}`
+
+/** The same for texts, which every detail shares. */
+export const textKeyOf = (model) => `${model.id}-${model.revision.slice(0, 7)}-${model.vectors}-text-${model.dim}`

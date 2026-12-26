@@ -1,4 +1,5 @@
-// The vectors of a library, kept in files of `SHARD` vectors each in the plugin's cache, one byte a number.
+// The vectors of a library's pictures or texts, kept in files of `SHARD` vectors each in the plugin's cache, one byte a number.
+// Pictures go by the item's id. Texts go by themselves, so what many items share is there once and a changed text is a new one.
 // A file: the length of its JSON (u32), the JSON padded with spaces to 4 bytes, a scale (f32) per vector, the numbers.
 
 const SHARD = 2048
@@ -77,11 +78,17 @@ export class Vectors {
   }
 
   remove(id) {
-    if (!this.stamps.delete(id)) return
+    if (this.stamps.has(id)) this.keep((x) => x !== id)
+  }
+
+  /** Drops the vectors of all but the ids that `wanted` is true for. */
+  keep(wanted) {
     for (const s of this.shards) {
-      const kept = s.rows.filter((r) => r.id !== id)
-      if (kept.length !== s.rows.length) Object.assign(s, { rows: kept, changed: true })
+      const kept = s.rows.filter((r) => wanted(r.id))
+      if (kept.length === s.rows.length) continue
+      Object.assign(s, { rows: kept, changed: true })
     }
+    for (const id of this.stamps.keys()) if (!wanted(id)) this.stamps.delete(id)
   }
 
   /** Writes the files that changed. */
@@ -115,8 +122,8 @@ export class Vectors {
     return row && Float32Array.from(row.numbers, (x) => x * row.scale)
   }
 
-  /** The `limit` items nearest to `vector`, best first, each with its best piece. */
-  nearest(vector, limit) {
+  /** How near each is to `vector`, by its best piece: `id -> { id, score, piece }`. */
+  scores(vector) {
     const best = new Map()
     for (const s of this.shards) {
       for (const r of s.rows) {
@@ -127,6 +134,11 @@ export class Vectors {
         if (!known || known.score < score) best.set(r.id, { id: r.id, score, piece: r.piece })
       }
     }
-    return [...best.values()].sort((a, b) => b.score - a.score).slice(0, limit)
+    return best
+  }
+
+  /** The `limit` items nearest to `vector`, best first. */
+  nearest(vector, limit) {
+    return [...this.scores(vector).values()].sort((a, b) => b.score - a.score).slice(0, limit)
   }
 }

@@ -1,9 +1,10 @@
 // The view: hands what a search finds to Curio's grid. It shows nothing itself but how to get the model.
-import { MODELS, detailOf, fitted, keyOf } from './js/models.js'
+import { MODELS, detailOf, fitted, keyOf, textKeyOf } from './js/models.js'
 import { downloadFiles, missingFiles, onComputer, takeFiles } from './js/files.js'
 import { Embedder } from './js/embedder.js'
 import { Vectors } from './js/vectors.js'
 import { Indexer } from './js/indexer.js'
+import { ranked } from './js/search.js'
 
 const curio = Curio.connect()
 const $ = (id) => document.getElementById(id)
@@ -16,6 +17,7 @@ const model = await fitted(MODELS[0])
 const embedder = new Embedder(model)
 let settings = { detail: 'standard', paused: false }
 let vectors = null
+let texts = null
 let indexer = null
 let ready = false
 let words = ''
@@ -39,12 +41,17 @@ async function find() {
   if (!ready) return
   if (!like && !words) return list(null)
   try {
-    const vector = like ? vectors.of(like) : await embedder.text(words)
+    if (like) {
+      const vector = vectors.of(like)
+      if (vector) return await list(vectors.nearest(vector, SHOWN).map((f) => f.id).filter((id) => indexer.items.has(id)), `Similar to ${indexer.items.get(like).name}`)
+      notify('This asset has no indexed picture to compare.')
+      return await list(null)
+    }
+    const { items } = indexer
+    const wanted = await embedder.search(words)
     if (mine !== search) return
-    if (like && !vector) notify('This asset isn\'t indexed yet.')
-    if (!vector || !vectors.size) return await list(null)
-    const found = vectors.nearest(vector, SHOWN).map((f) => f.id).filter((id) => indexer.items.has(id))
-    await list(found, like ? `Similar to ${indexer.items.get(like).name}` : null)
+    const found = ranked(wanted, { model, pictures: vectors, texts, items, limit: SHOWN })
+    await list(found.length ? found : null)
   } catch (e) {
     if (mine !== search) return
     failed(new Error(`The search failed: ${e.message}`))
@@ -93,21 +100,31 @@ const indexing = new Progress('Indexing for AI search', () => {
   notify('Indexing is off. Turn it on again in Settings › Plugins › AI search.')
 })
 
-function told({ done, total, running, error }) {
-  if (running) return indexing.tell(done, Math.max(total, done)).catch(() => {})
+function told({ done, total, texts, running, error }) {
+  if (running) return indexing.tell(done, Math.max(total, done), texts ? 'Names, notes and tags' : '').catch(() => {})
   indexing.end(error?.message).catch(() => {})
   if (error) failed(new Error(`Indexing stopped: ${error.message}`))
 }
 
 let looking = null
-/** Reads the library again shortly after the last of several changes. */
-function lookSoon() {
+// the items to read again, null when it may be any
+let changed = []
+/** Reads the items `ids` again, or all with null, shortly after the last of several changes. */
+function lookSoon(ids) {
+  changed = changed && ids && [...changed, ...ids]
   clearTimeout(looking)
   looking = setTimeout(() => inTurn(() => ready && look()), 2000)
 }
 
-async function look() {
-  await indexer.look()
+async function look(all) {
+  const ids = all ? null : changed
+  changed = []
+  try {
+    await indexer.look(ids && [...new Set(ids)])
+  } catch (e) {
+    changed = null
+    throw e
+  }
   if (!settings.paused) indexer.start()
 }
 
@@ -115,9 +132,10 @@ async function openIndex() {
   await indexer?.stop()
   const detail = detailOf(model, settings.detail)
   vectors = new Vectors(curio, keyOf(model, detail), model.dim)
-  indexer = new Indexer(curio, embedder, vectors, detail, told)
-  await vectors.load()
-  await look()
+  texts = new Vectors(curio, textKeyOf(model), model.dim)
+  indexer = new Indexer(curio, embedder, vectors, texts, detail, told)
+  await Promise.all([vectors.load(), texts.load()])
+  await look(true)
   await find()
 }
 
@@ -191,6 +209,7 @@ channel.onmessage = ({ data }) => inTurn(async () => {
   if (!ready || data.cleared !== (await curio.library.info()).id) return
   await indexer.stop()
   await vectors.clear()
+  await texts.clear()
   await indexer.look()
   await find()
 })
@@ -219,9 +238,9 @@ curio.on('view.changed', ({ data }) => {
 })
 document.addEventListener('visibilitychange', () => embedder.hold(ready && onShow()))
 
-curio.on('items.added', lookSoon)
-curio.on('items.removed', lookSoon)
-curio.on('items.changed', lookSoon)
+for (const event of ['items.added', 'items.removed', 'items.changed']) curio.on(event, ({ data }) => lookSoon(data.ids.length ? data.ids : null))
+// also told of when a tag is given to an item, and without the items that a renamed or deleted one was on
+for (const event of ['tags.changed', 'folders.changed']) curio.on(event, () => lookSoon([]))
 
 settings = { ...settings, ...(await curio.plugin.settings.get()) }
 inTurn(begin)

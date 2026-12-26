@@ -5,7 +5,7 @@
   "min_curio": "1.5.0",
   "author": "Curio",
   "icon": "sparkles",
-  "description": "Finds assets by what they show, with a model that runs on this computer. Not available on curio-server.",
+  "description": "Finds assets by what they show and by the meaning of their names, notes, tags, folders and links, across languages, with a model that runs on this computer. Not available on curio-server.",
   "permissions": ["metadata.read", "files.read", "ui", "network"],
   "network": ["huggingface.co", "*.hf.co"],
   "settings": "settings.html",

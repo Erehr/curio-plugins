@@ -17,19 +17,23 @@ T.env.fetch = async (url) => {
 
 const IDLE_MS = 5 * 60_000
 
+/** `v` scaled to length 1. */
+function unit(v) {
+  const len = Math.hypot(...v)
+  // numbers too large for half precision come out as no number at all
+  if (!(len > 0 && len < Infinity)) throw new Error('The model gave no usable result')
+  return v.map((x) => x / len)
+}
+
 /** A vector for each row of what the model gave: its first `dim` numbers, scaled to length 1 again. */
 function shorten({ data, dims: [rows, width] }, count, dim) {
   if (rows !== count) throw new Error(`The model gave ${rows} results for ${count}`)
-  return Array.from({ length: rows }, (_, i) => {
-    const v = Float32Array.from(data.subarray(i * width, i * width + dim))
-    const len = Math.hypot(...v)
-    // numbers too large for half precision come out as no number at all
-    if (!(len > 0 && len < Infinity)) throw new Error('The model gave no usable result')
-    return v.map((x) => x / len)
-  })
+  return Array.from({ length: rows }, (_, i) => unit(Float32Array.from(data.subarray(i * width, i * width + dim))))
 }
 
-// what each kind of model needs: `load(model, options)` answers `{ images(pictures, detail), text(words), dispose() }`, both with a row for each
+const sum = (vectors) => vectors[0].map((_, i) => vectors.reduce((n, v) => n + v[i], 0))
+
+// what each kind of model needs: `load(model, options)` answers `{ images(pictures, detail), searches(list), texts(list), dispose() }`, the first two with a row for each and `texts` with such rows for each way of reading them
 const KINDS = {
   async embeddinggemma(model, options) {
     const config = await T.AutoConfig.from_pretrained(model.repo, options)
@@ -43,7 +47,9 @@ const KINDS = {
         // pictures in one flat list would make a single vector together
         return run(await processor(null, pictures.map((p) => [p])))
       },
-      text: async (words) => run(await processor([`task: search result | query: ${words}`])),
+      searches: async (list) => run(await processor(list.map((s) => `task: search result | query: ${s}`))),
+      // as a document, which the model is made for, and by themselves, which tells words of other languages apart better
+      texts: async (list) => [await run(await processor(list.map((t) => `title: none | text: ${t}`))), await run(await processor(list))],
       dispose: () => net.dispose(),
     }
   },
@@ -57,6 +63,7 @@ export class Embedder {
     this.net = null
     this.timer = null
     this.held = false
+    this.average = null
   }
 
   /** Whether the model stays loaded, as loading takes seconds; let go, it is unloaded after a while without use. */
@@ -78,8 +85,22 @@ export class Embedder {
     return this.#turn(async (net) => shorten(await net.images(pictures, detail), pictures.length, this.model.dim))
   }
 
-  text(words) {
-    return this.#turn(async (net) => shorten(await net.text(words), 1, this.model.dim)[0])
+  texts(list) {
+    return this.#turn(async (net) => {
+      const ways = (await net.texts(list)).map((rows) => shorten(rows, list.length, this.model.dim))
+      return list.map((_, i) => unit(sum(ways.map((w) => w[i]))))
+    })
+  }
+
+  /** What to compare pictures and texts with for a search, see `texts` in models.js. */
+  search(words) {
+    return this.#turn(async (net) => {
+      const { plain, bias } = this.model.texts
+      const vectorsOf = async (list) => shorten(await net.searches(list), list.length, this.model.dim)
+      this.average ??= sum(await vectorsOf(plain)).map((x) => x / plain.length)
+      const [pictures] = await vectorsOf([words])
+      return { pictures, texts: pictures.map((x, i) => x - bias * this.average[i]) }
+    })
   }
 
   /** Frees the graphics card's memory; the next use loads the model again. */
