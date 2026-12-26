@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Map</title>
+  <link rel="stylesheet" href="/curio/ui/curio.css">
+  <link rel="stylesheet" href="lib/maplibre-gl.css">
+  <link rel="stylesheet" href="app.css">
+  <script src="/curio/ui/curio.js"></script>
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <div id="map"></div>
+  <div id="tools" role="toolbar" aria-label="Map">
+    <button type="button" class="icon-btn" id="in" title="Zoom in" aria-label="Zoom in"><svg viewBox="0 0 24 24"><path d="M12 5v14m-7-7h14"/></svg></button>
+    <button type="button" class="icon-btn" id="out" title="Zoom out" aria-label="Zoom out"><svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button>
+    <button type="button" class="icon-btn" id="fit" title="Show all photos" aria-label="Show all photos"><svg viewBox="0 0 24 24"><path d="M16 4h4v4m-6 2l6-6M8 20H4v-4m0 4l6-6m6 6h4v-4m-6-2l6 6M8 4H4v4m0-4l6 6"/></svg></button>
+    <button type="button" class="icon-btn" id="list" title="Show photos in this area in the grid" aria-label="Show photos in this area in the grid"><svg viewBox="0 0 24 24"><path d="M4 5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1zm10 0a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1h-4a1 1 0 0 1-1-1zM4 15a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1zm10 0a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1h-4a1 1 0 0 1-1-1z"/></svg></button>
+    <button type="button" class="icon-btn" id="get" title="Download street maps" aria-label="Download street maps"><svg viewBox="0 0 24 24"><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2M7 11l5 5l5-5m-5-7v12"/></svg></button>
+  </div>
+  <div id="none" hidden></div>
+</body>
+</html>

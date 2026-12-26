@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Map</title>
+  <link rel="stylesheet" href="/curio/ui/curio.css">
+  <script src="/curio/ui/curio.js"></script>
+  <style>
+    [hidden] { display: none !important; }
+    :root.curio-kit body { background: transparent; padding: 0.8rem 1rem; }
+    .option { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+    .option > div:first-child { display: grid; min-width: 0; }
+    .option > :last-child { flex: none; }
+    .option span + span { font-size: 0.85rem; color: var(--text-muted); }
+  </style>
+</head>
+<body>
+  <div class="option"><div><span>Street maps</span><span id="streets"></span></div><button type="button" class="btn small" id="remove">Remove</button></div>
+  <script type="module" src="settings.js"></script>
+</body>
+</html>
