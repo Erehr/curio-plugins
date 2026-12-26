@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>AI search</title>
+  <link rel="stylesheet" href="/curio/ui/curio.css">
+  <link rel="stylesheet" href="app.css">
+  <script src="/curio/ui/curio.js"></script>
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <div id="setup" class="setup" hidden>
+    <h2 id="setup-title"></h2>
+    <p id="setup-text">The model runs on this computer. Pictures, searches and results never leave it.</p>
+    <p class="muted" id="setup-size"></p>
+    <div class="setup-actions">
+      <button type="button" class="btn primary" id="download">Download</button>
+      <button type="button" class="btn" id="choose">Use a folder with the files</button>
+      <input type="file" id="folder" webkitdirectory multiple hidden>
+    </div>
+    <p class="faint" id="setup-note"></p>
+  </div>
+</body>
+</html>

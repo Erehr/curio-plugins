@@ -1,0 +1,14 @@
+{
+  "id": "curio.ai-search",
+  "name": "AI search",
+  "version": "0.1.0",
+  "min_curio": "1.5.0",
+  "author": "Curio",
+  "icon": "sparkles",
+  "description": "Finds assets by what they show, with a model that runs on this computer. Not available on curio-server.",
+  "permissions": ["metadata.read", "files.read", "ui", "network"],
+  "network": ["huggingface.co", "*.hf.co"],
+  "settings": "settings.html",
+  "views": [{ "id": "search", "title": "AI search", "page": "index.html", "icon": "sparkles", "search": "Describe what to find", "order": "Best match" }],
+  "actions": [{ "id": "like", "title": "Find similar", "icon": "sparkles", "where": ["item-menu"], "selection": "one", "opens": "view:search" }]
+}

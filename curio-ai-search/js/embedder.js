@@ -1,0 +1,115 @@
+// Runs a model: pictures and text in, vectors out. Nothing here knows of the library or the page.
+import * as T from '../lib/transformers.min.js'
+import { readFile } from './files.js'
+
+T.env.backends.onnx.wasm.wasmPaths = new URL('../lib/', import.meta.url).href
+// pages aren't cross-origin isolated, which threads need
+T.env.backends.onnx.wasm.numThreads = 1
+// a model is read from the files kept on this computer and never from the network, whatever the library asks for
+const known = new Map()
+T.env.useBrowserCache = T.env.useWasmCache = false
+T.env.fetch = async (url) => {
+  // it looks for some files under `main`, whichever revision it was given
+  const [, repo, file] = /^https:\/\/huggingface\.co\/([^/]+\/[^/]+)\/resolve\/[^/]+\/(.+)$/.exec(String(url)) || []
+  const blob = known.has(repo) ? await readFile(known.get(repo), file) : null
+  return blob ? new Response(blob, { headers: { 'content-length': String(blob.size) } }) : new Response(null, { status: 404 })
+}
+
+const IDLE_MS = 5 * 60_000
+
+/** A vector for each row of what the model gave: its first `dim` numbers, scaled to length 1 again. */
+function shorten({ data, dims: [rows, width] }, count, dim) {
+  if (rows !== count) throw new Error(`The model gave ${rows} results for ${count}`)
+  return Array.from({ length: rows }, (_, i) => {
+    const v = Float32Array.from(data.subarray(i * width, i * width + dim))
+    const len = Math.hypot(...v)
+    // numbers too large for half precision come out as no number at all
+    if (!(len > 0 && len < Infinity)) throw new Error('The model gave no usable result')
+    return v.map((x) => x / len)
+  })
+}
+
+// what each kind of model needs: `load(model, options)` answers `{ images(pictures, detail), text(words), dispose() }`, both with a row for each
+const KINDS = {
+  async embeddinggemma(model, options) {
+    const config = await T.AutoConfig.from_pretrained(model.repo, options)
+    config.audio_config = null
+    const processor = await T.AutoProcessor.from_pretrained(model.repo, options)
+    const net = await T.AutoModel.from_pretrained(model.repo, { ...options, config, dtype: model.dtype })
+    const run = async (inputs) => (await net(inputs)).sentence_embedding
+    return {
+      async images(pictures, detail) {
+        processor.image_processor.max_soft_tokens = detail.tokens
+        // pictures in one flat list would make a single vector together
+        return run(await processor(null, pictures.map((p) => [p])))
+      },
+      text: async (words) => run(await processor([`task: search result | query: ${words}`])),
+      dispose: () => net.dispose(),
+    }
+  },
+}
+
+export class Embedder {
+  constructor(model) {
+    this.model = model
+    known.set(model.repo, model)
+    this.busy = Promise.resolve()
+    this.net = null
+    this.timer = null
+    this.held = false
+  }
+
+  /** Whether the model stays loaded, as loading takes seconds; let go, it is unloaded after a while without use. */
+  hold(on) {
+    if (on === this.held) return
+    this.held = on
+    // what goes wrong here is told by the search that needs the model
+    if (on) this.#turn(() => {}).catch(() => {})
+    else this.#idle()
+  }
+
+  #idle() {
+    clearTimeout(this.timer)
+    if (!this.held && this.net) this.timer = setTimeout(() => this.unload(), IDLE_MS)
+  }
+
+  async images(blobs, detail) {
+    const pictures = await Promise.all(blobs.map((b) => T.RawImage.fromBlob(b)))
+    return this.#turn(async (net) => shorten(await net.images(pictures, detail), pictures.length, this.model.dim))
+  }
+
+  text(words) {
+    return this.#turn(async (net) => shorten(await net.text(words), 1, this.model.dim)[0])
+  }
+
+  /** Frees the graphics card's memory; the next use loads the model again. */
+  async unload() {
+    clearTimeout(this.timer)
+    const net = this.net
+    this.net = null
+    await net?.then((n) => n.dispose()).catch(() => {})
+  }
+
+  // one at a time: the runtime takes no second run while one is under way
+  #turn(work) {
+    const mine = this.busy.then(async () => {
+      clearTimeout(this.timer)
+      try {
+        this.net ??= this.#load()
+        return await work(await this.net)
+      } catch (e) {
+        // a failed load or a lost graphics card starts anew next time
+        await this.unload()
+        throw e
+      } finally {
+        this.#idle()
+      }
+    })
+    this.busy = mine.catch(() => {})
+    return mine
+  }
+
+  #load() {
+    return KINDS[this.model.kind](this.model, { revision: this.model.revision, device: this.model.card ? 'webgpu' : 'wasm' })
+  }
+}

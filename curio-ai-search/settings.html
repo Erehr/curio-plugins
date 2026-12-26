@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>AI search</title>
+  <link rel="stylesheet" href="/curio/ui/curio.css">
+  <script src="/curio/ui/curio.js"></script>
+  <style>
+    [hidden] { display: none !important; }
+    :root.curio-kit body { background: transparent; padding: 0.8rem 1rem; display: grid; gap: 0.9rem; }
+    .option { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+    .option > div:first-child { display: grid; min-width: 0; }
+    .option > :last-child { flex: none; }
+    .option span + span { font-size: 0.85rem; color: var(--text-muted); }
+  </style>
+</head>
+<body>
+  <div class="option"><div><span>Indexing</span><span>Runs in the background once AI search has been opened.</span></div><label class="switch"><input type="checkbox" id="indexing" aria-label="Indexing"><span class="switch-track"></span></label></div>
+  <div class="option"><div><span>Detail</span><span>Precise sees smaller things but takes six times as long as Standard, Fast half as long. Each has its own index.</span></div><div class="seg" id="detail" role="group" aria-label="Detail"></div></div>
+  <div class="option"><div><span>Index of this library</span><span id="index-info"></span></div><button type="button" class="btn small" id="clear">Clear</button></div>
+  <div class="option"><div><span>Model</span><span id="model-info"></span></div><button type="button" class="btn small" id="remove">Remove</button></div>
+  <script type="module" src="settings.js"></script>
+</body>
+</html>
