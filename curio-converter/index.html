@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Converter</title>
+  <link rel="stylesheet" href="/curio/ui/curio.css">
+  <link rel="stylesheet" href="app.css">
+  <script src="/curio/ui/curio.js"></script>
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <div class="tool-page side-open">
+    <div class="drop-overlay" id="drop" hidden>Drop pictures to add them</div>
+    <div class="tool-page-main">
+      <aside class="tool-page-side">
+        <div class="group">
+          <label class="opt"><span class="side-label">Format</span>
+            <select class="select" id="format">
+              <option value="same">Same as original</option>
+              <option value="jpg">JPG</option>
+              <option value="png">PNG</option>
+              <option value="webp">WebP</option>
+              <option value="avif">AVIF</option>
+            </select>
+          </label>
+          <label class="tool-check" id="lossless-row"><input type="checkbox" id="lossless"><span>Lossless</span></label>
+          <label class="opt" id="see-through"><span class="side-label">Transparent pictures</span>
+            <select class="select" id="transparent">
+              <option value="white">Put on white</option>
+              <option value="keep">Leave as they are</option>
+            </select>
+          </label>
+          <label class="opt"><span class="side-label">Save</span>
+            <select class="select" id="save">
+              <option value="beside">As new assets</option>
+              <option value="replace">In place of the originals</option>
+            </select>
+          </label>
+        </div>
+
+        <div class="methods">
+          <div class="method on" data-type="jpg">
+            <div class="method-head" role="button" tabindex="0" aria-expanded="false">
+              <svg class="method-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 8h.01"/><path d="M3 6a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3v12a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3z"/><path d="m3 16 5-5c.93-.9 2.07-.9 3 0l5 5"/><path d="m14 14 1-1c.93-.9 2.07-.9 3 0l3 3"/></svg>
+              <span class="method-name">JPG</span>
+              <span class="method-sum"></span>
+            </div>
+            <div class="method-body">
+              <label class="opt"><span class="side-label">Encoder</span>
+                <select class="select" data-set="jpg.encoder"><option value="jpegli">JPEGLI</option><option value="mozjpeg">MozJPEG</option></select>
+              </label>
+              <div class="opt"><span class="side-label">Quality</span><div class="slide"><input type="range" min="30" max="100" data-set="jpg.quality" aria-label="JPG quality"><output></output></div></div>
+              <label class="opt"><span class="side-label">Chroma subsampling</span>
+                <select class="select" data-set="jpg.chroma"><option value="420">4:2:0, smaller</option><option value="444">4:4:4, sharper colors</option></select>
+              </label>
+            </div>
+          </div>
+          <div class="method on" data-type="png">
+            <div class="method-head" role="button" tabindex="0" aria-expanded="false">
+              <svg class="method-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 8h.01"/><path d="M3 6a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3v12a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3z"/><path d="m3 16 5-5c.93-.9 2.07-.9 3 0l5 5"/><path d="m14 14 1-1c.93-.9 2.07-.9 3 0l3 3"/></svg>
+              <span class="method-name">PNG</span>
+              <span class="method-sum"></span>
+            </div>
+            <div class="method-body">
+              <label class="opt"><span class="side-label">Colors</span>
+                <select class="select" data-set="png.encoder"><option value="oxipng">All</option><option value="imagequant">Fewer, smaller</option></select>
+              </label>
+              <div class="opt" data-for="imagequant"><span class="side-label">Number of colors</span><div class="slide"><input type="range" min="8" max="256" step="8" data-set="png.colors" aria-label="Number of colors"><output></output></div></div>
+            </div>
+          </div>
+          <div class="method on" data-type="webp">
+            <div class="method-head" role="button" tabindex="0" aria-expanded="false">
+              <svg class="method-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 8h.01"/><path d="M3 6a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3v12a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3z"/><path d="m3 16 5-5c.93-.9 2.07-.9 3 0l5 5"/><path d="m14 14 1-1c.93-.9 2.07-.9 3 0l3 3"/></svg>
+              <span class="method-name">WebP</span>
+              <span class="method-sum"></span>
+            </div>
+            <div class="method-body">
+              <div class="opt"><span class="side-label">Quality</span><div class="slide"><input type="range" min="1" max="100" data-set="webp.quality" aria-label="WebP quality"><output></output></div></div>
+            </div>
+          </div>
+          <div class="method on" data-type="avif">
+            <div class="method-head" role="button" tabindex="0" aria-expanded="false">
+              <svg class="method-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 8h.01"/><path d="M3 6a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3v12a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3z"/><path d="m3 16 5-5c.93-.9 2.07-.9 3 0l5 5"/><path d="m14 14 1-1c.93-.9 2.07-.9 3 0l3 3"/></svg>
+              <span class="method-name">AVIF</span>
+              <span class="method-sum"></span>
+            </div>
+            <div class="method-body">
+              <div class="opt"><span class="side-label">Quality</span><div class="slide"><input type="range" min="1" max="100" data-set="avif.quality" aria-label="AVIF quality"><output></output></div></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="group">
+          <label class="opt" id="side-row"><span class="side-label">Longest side, px</span><input type="number" id="side" min="16" max="65500" placeholder="Original size"></label>
+          <label class="tool-check"><input type="checkbox" id="metadata"><span>Keep metadata</span></label>
+        </div>
+      </aside>
+
+      <main class="tool-page-body">
+        <div class="working" id="working" hidden>
+          <span class="working-text" id="working-text"></span>
+          <div class="progress"><span id="working-fill"></span></div>
+          <button type="button" class="btn small" id="stop">Stop</button>
+        </div>
+        <div class="empty" id="empty">
+          <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 8h.01"/><path d="M12 21H6a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3v5"/><path d="m3 16 5-5c.93-.9 2.07-.9 3 0l3 3"/><path d="M16 19h6"/><path d="M19 16v6"/></svg>
+          <p>Drag pictures here from Curio</p>
+        </div>
+        <div class="split" id="split" hidden>
+          <div class="list" id="list" role="listbox" aria-label="Pictures" tabindex="0"></div>
+          <section class="view" id="view">
+            <div class="view-head">
+              <div class="seg" id="mode" role="group" aria-label="Comparison">
+                <button type="button" class="seg-btn" data-mode="preview">Preview</button>
+                <button type="button" class="seg-btn" data-mode="side">Side by side</button>
+                <button type="button" class="seg-btn" data-mode="slider">Slider</button>
+                <button type="button" class="seg-btn" data-mode="difference">Difference</button>
+              </div>
+              <button type="button" class="icon-btn" id="zoom"></button>
+            </div>
+          </section>
+        </div>
+      </main>
+    </div>
+    <footer class="tool-page-foot">
+      <span class="grow faint" id="summary"></span>
+      <button type="button" class="btn" id="clear">Clear</button>
+      <button type="button" class="btn primary" id="convert">Convert</button>
+    </footer>
+  </div>
+</body>
+</html>

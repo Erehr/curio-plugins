@@ -1,0 +1,52 @@
+/* Converter's own layout on top of /curio/ui/curio.css. */
+[hidden] { display: none !important; }
+.group { display: flex; flex-direction: column; gap: calc(0.7rem * var(--g)); padding: calc(0.98rem * var(--g)) var(--pane-pad); }
+.group:first-child { border-bottom: 1px solid var(--border); }
+.methods:not([hidden]) + .group { padding-top: calc(0.28rem * var(--g)); }
+.opt > select, .opt > input { width: 100%; }
+/* nothing to fold away when there is one format only */
+.tool-page .method.alone .method-head { cursor: default; background: transparent; }
+.slide { display: flex; align-items: center; gap: calc(0.7rem * var(--g)); }
+.slide input { flex: 1; min-width: 0; margin: 0; height: 1.26rem; appearance: none; background: transparent; cursor: pointer; }
+/* as the sliders of Curio's own windows */
+.slide input::-webkit-slider-runnable-track { height: 3px; border-radius: var(--round); background: linear-gradient(to right, var(--accent) var(--at), var(--surface-3) var(--at)); }
+.slide input::-webkit-slider-thumb { appearance: none; width: 1.12rem; height: 1.12rem; margin-top: calc(1.5px - 0.56rem); border-radius: var(--round); background: var(--text); }
+.slide output { width: 2.1rem; text-align: right; font-variant-numeric: tabular-nums; }
+
+.list { width: clamp(round(17rem, 1px), 36%, round(24rem, 1px)); flex: none; overflow-y: auto; border-right: 1px solid var(--border); outline: none; }
+.item { display: flex; align-items: center; gap: calc(0.7rem * var(--g)); padding: calc(0.42rem * var(--g)) var(--pane-pad); cursor: pointer; }
+.item:hover { background: var(--hover); }
+.item.selected { background: var(--selection); }
+.item .pic { width: round(2.8rem, 1px); height: round(2.8rem, 1px); flex: none; border-radius: calc(6px * var(--r)); background: var(--grid-item); object-fit: cover; }
+.item .text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 0.14rem; }
+.item .sub { font-size: 0.88rem; color: var(--text-faint); font-variant-numeric: tabular-nums; }
+.item .sub.err { color: var(--danger); }
+.item .saved { color: var(--success); }
+.item .icon-btn { visibility: hidden; }
+.item:hover .icon-btn { visibility: visible; }
+
+.view { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.view-head { flex: none; display: flex; align-items: center; justify-content: space-between; gap: calc(0.7rem * var(--g)); padding: calc(0.56rem * var(--g)) var(--pane-pad); border-bottom: 1px solid var(--border); }
+.stage { flex: 1; min-height: 0; position: relative; overflow: hidden; background: var(--viewer-bg); touch-action: none; cursor: grab; }
+.stage.dragging { cursor: grabbing; }
+.both, .pane { position: absolute; inset: 0; overflow: hidden; }
+.pane img { position: absolute; left: 0; top: 0; max-width: none; transform-origin: 0 0; pointer-events: none; }
+.pane .back { position: absolute; display: none; background: repeating-conic-gradient(color-mix(in srgb, var(--text) 9%, transparent) 0 25%, transparent 0 50%) 0 0 / 24px 24px; }
+.stage.see-through .back { display: block; }
+.stage[data-mode='preview']:not(.single) .before { display: none; }
+.stage[data-mode='side']:not(.single) .before { right: 50%; border-right: 1px solid var(--border); }
+.stage[data-mode='side']:not(.single) .after { left: 50%; }
+/* what a good encoder changes is too faint to see as it is */
+.stage[data-mode='difference']:not(.single) .both { background: #000; filter: brightness(8); isolation: isolate; }
+.stage[data-mode='difference']:not(.single) .after { mix-blend-mode: difference; }
+.stage[data-mode='difference']:not(.single) .back { display: none; }
+/* where nothing was converted there is nothing to compare */
+.stage.single .after, .stage.single .bar, .stage:not([data-mode='slider']) .bar { display: none; }
+.stage .bar { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: #fff; cursor: ew-resize; touch-action: none; }
+.stage .bar span { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: round(2.1rem, 1px); height: round(2.1rem, 1px); border-radius: var(--round); background: #fff; color: #222; display: flex; align-items: center; justify-content: center; }
+.stage .note { position: absolute; inset: auto 0 calc(0.7rem * var(--g)); text-align: center; color: var(--text-muted); pointer-events: none; }
+.stage .note span { padding: 0.28rem 0.7rem; border-radius: calc(6px * var(--r)); background: var(--panel); }
+.sides { flex: none; display: flex; align-items: center; justify-content: space-between; gap: calc(0.98rem * var(--g)); padding: calc(0.56rem * var(--g)) var(--pane-pad); border-top: 1px solid var(--border); font-size: 0.92rem; font-variant-numeric: tabular-nums; }
+.sides > * { flex: 1; min-width: 0; }
+.sides .new { text-align: right; }
+@media (max-width: 760px) { .split { flex-direction: column; } .list { width: auto; max-height: 40%; border-right: 0; border-bottom: 1px solid var(--border); } }
