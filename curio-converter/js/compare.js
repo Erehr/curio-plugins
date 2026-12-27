@@ -1,8 +1,11 @@
-// The original and the converted picture: the converted one alone, side by side, with a line to pull between them, or what differs. Wheel or pinch zooms, dragging moves, both pictures together.
+// The original and the converted picture: the converted one alone, side by side, with a line to pull between them, or what differs. Wheel, pinch or dragging with the right button zooms, dragging moves, both pictures together.
 
 const make = (tag, cls, parent) => parent.appendChild(Object.assign(document.createElement(tag), { className: cls }))
 const ARROWS = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m7 8-4 4 4 4"/><path d="m17 8 4 4-4 4"/><path d="M3 12h18"/></svg>'
 const CHECK_SIDE = 256
+// as in Curio's viewer: this much wheel or this many pixels of a right-button drag upwards doubles the size
+const WHEEL_DOUBLING = 500
+const DRAG_DOUBLING = 160
 
 /** Whether a loaded picture is noticeably see-through. A few softened pixels at an edge don't count. */
 function isSeeThrough(img) {
@@ -32,6 +35,7 @@ export class Compare {
       return { pane, back, img }
     })
     Object.assign(this, { before, after })
+    this.canvas = make('canvas', '', after.pane)
     this.bar = make('div', 'bar', this.stage)
     make('span', '', this.bar).innerHTML = ARROWS
     this.note = make('div', 'note', this.stage)
@@ -40,14 +44,18 @@ export class Compare {
     this.size = null
     this.fitted = true
     this.shown = 0
+    /** How many pixels of the second picture come to one of the first, across. */
+    this.factor = 1
+    /** Draws the second picture instead of an image: `(context, { x, y, scale })`, in the screen's pixels. */
+    this.paint = null
     /** Called after the picture was moved or zoomed. */
     this.onDraw = () => {}
     new ResizeObserver(() => (this.fitted ? this.fit() : this.draw())).observe(this.stage)
     this.stage.addEventListener('wheel', (e) => {
       e.preventDefault()
-      this.zoomAt(...this.#inPane(e), Math.exp(-e.deltaY * 0.0016))
+      this.zoomAt(...this.#inPane(e), 2 ** (-e.deltaY / WHEEL_DOUBLING))
     }, { passive: false })
-    this.stage.addEventListener('dblclick', (e) => (this.fitted ? this.zoomAt(...this.#inPane(e), 1 / this.scale / devicePixelRatio) : this.fit()))
+    this.stage.addEventListener('dblclick', (e) => (this.fitted ? this.zoomAt(...this.#inPane(e), this.factor / this.scale / devicePixelRatio) : this.fit()))
     this.#pointers()
   }
 
@@ -68,14 +76,25 @@ export class Compare {
 
   #pointers() {
     const down = new Map()
+    let zooming = null
+    this.stage.addEventListener('contextmenu', (e) => e.preventDefault())
     this.stage.addEventListener('pointerdown', (e) => {
-      if (e.button) return
+      if (e.button === 2 && !down.size) {
+        this.stage.setPointerCapture(e.pointerId)
+        zooming = { id: e.pointerId, at: this.#inPane(e), y: e.clientY }
+      }
+      if (e.button || zooming) return
       this.stage.setPointerCapture(e.pointerId)
       down.set(e.pointerId, { clientX: e.clientX, clientY: e.clientY })
       this.pulling = this.bar.contains(e.target)
       this.stage.classList.toggle('dragging', !this.pulling)
     })
     this.stage.addEventListener('pointermove', (e) => {
+      if (zooming?.id === e.pointerId) {
+        this.zoomAt(...zooming.at, 2 ** ((zooming.y - e.clientY) / DRAG_DOUBLING))
+        zooming.y = e.clientY
+        return
+      }
       const was = down.get(e.pointerId)
       if (!was) return
       const other = [...down].find(([id]) => id !== e.pointerId)?.[1]
@@ -94,6 +113,7 @@ export class Compare {
     })
     const up = (e) => {
       down.delete(e.pointerId)
+      if (zooming?.id === e.pointerId) zooming = null
       this.stage.classList.remove('dragging')
     }
     this.stage.addEventListener('pointerup', up)
@@ -134,7 +154,15 @@ export class Compare {
     else this.draw()
   }
 
+  /** Shows what `paint` draws, which it does again after each `draw`. */
+  showPainted(paint) {
+    this.paint = paint
+    this.stage.classList.remove('single')
+    this.#relay()
+  }
+
   clearAfter() {
+    this.paint = null
     this.stage.classList.add('single')
     this.#relay()
   }
@@ -154,15 +182,15 @@ export class Compare {
     if (!this.size) return
     const { w, h } = this.room
     this.fitted = true
-    this.scale = Math.min(w / this.size.w, h / this.size.h, 1 / devicePixelRatio)
+    this.scale = Math.min(w / this.size.w, h / this.size.h, this.factor / devicePixelRatio)
     this.x = (w - this.size.w * this.scale) / 2
     this.y = (h - this.size.h * this.scale) / 2
     this.draw()
   }
 
-  /** Each pixel of the original on one of the screen's. */
+  /** Each pixel of the larger picture on one of the screen's. */
   full() {
-    this.zoomAt(this.room.w / 2, this.room.h / 2, 1 / this.scale / devicePixelRatio)
+    this.zoomAt(this.room.w / 2, this.room.h / 2, this.factor / this.scale / devicePixelRatio)
   }
 
   zoomAt(x, y, by) {
@@ -181,6 +209,15 @@ export class Compare {
     for (const { back, img } of [this.before, this.after]) {
       Object.assign(img.style, { width: `${w}px`, height: `${h}px`, transform: `translate(${this.x}px, ${this.y}px) scale(${this.scale})` })
       Object.assign(back.style, { left: `${this.x}px`, top: `${this.y}px`, width: `${w * this.scale}px`, height: `${h * this.scale}px` })
+    }
+    this.canvas.hidden = !this.paint
+    this.after.img.hidden = !!this.paint
+    if (this.paint) {
+      const [cw, ch] = [this.room.w, this.room.h].map((n) => Math.max(1, Math.round(n * devicePixelRatio)))
+      if (this.canvas.width !== cw || this.canvas.height !== ch) Object.assign(this.canvas, { width: cw, height: ch })
+      const ctx = this.canvas.getContext('2d')
+      ctx.clearRect(0, 0, cw, ch)
+      this.paint(ctx, { x: this.x * devicePixelRatio, y: this.y * devicePixelRatio, scale: this.scale * devicePixelRatio })
     }
     const cut = this.mode === 'slider' && !this.stage.classList.contains('single')
     this.before.pane.style.clipPath = cut ? `inset(0 ${(1 - this.at) * 100}% 0 0)` : ''

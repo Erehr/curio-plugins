@@ -37,6 +37,9 @@ Converts pictures between JPG, PNG, WebP and AVIF, or makes them smaller in the 
 | `js/encoders.js` | The encoders, loaded when first used |
 | `js/convert.js` | One picture from file to file, and when it is left alone |
 | `js/jpeg.js` | A JPG packed better without a change to its picture |
+| `js/picture.js` | A picture's file as pixels, upright |
 | `js/metadata.js`, `js/tiff.js` | EXIF, XMP and PNG texts read from and written to each format |
 | `js/pool.js`, `js/worker.js` | Several pictures at once |
 | `js/compare.js` | The comparison |
+
+`compare.js`, `encoders.js`, `metadata.js`, `picture.js` and `tiff.js` are the same in `curio-upscaler`. A change belongs in both.

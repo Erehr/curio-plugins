@@ -31,6 +31,7 @@
 .stage.dragging { cursor: grabbing; }
 .both, .pane { position: absolute; inset: 0; overflow: hidden; }
 .pane img { position: absolute; left: 0; top: 0; max-width: none; transform-origin: 0 0; pointer-events: none; }
+.pane canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .pane .back { position: absolute; display: none; background: repeating-conic-gradient(color-mix(in srgb, var(--text) 9%, transparent) 0 25%, transparent 0 50%) 0 0 / 24px 24px; }
 .stage.see-through .back { display: block; }
 .stage[data-mode='preview']:not(.single) .before { display: none; }

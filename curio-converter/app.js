@@ -1,5 +1,5 @@
 import { Compare } from './js/compare.js'
-import { MIME } from './js/convert.js'
+import { MIME } from './js/picture.js'
 import { run } from './js/pool.js'
 
 const curio = Curio.connect()
