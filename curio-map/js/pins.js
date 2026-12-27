@@ -3,6 +3,8 @@ import { Marker } from '../lib/maplibre-gl.mjs'
 import { Groups } from './groups.js'
 
 const PICTURES_KEPT = 800
+// what Curio answers at once
+const CARDS_MOST = 500
 
 // the smallest card in Curio's Display settings and the pin for it; from there one grows with the other
 export const CARD_LEAST = 60
@@ -80,7 +82,8 @@ export class Pins {
 
   #pin(pin) {
     const el = document.createElement('div')
-    el.className = `pin${pin.count > 1 ? ' group' : ''}`
+    // until its card says whether the picture is to be blurred
+    el.className = `pin unsaid${pin.count > 1 ? ' group' : ''}`
     el.innerHTML = '<div class="pic"><img alt="" draggable="false"></div><span class="count"></span><div class="said"></div>'
     el.querySelector('.count').textContent = pin.count > 1 ? pin.count.toLocaleString() : ''
     Object.assign(pin, { el, marker: new Marker({ element: el, anchor: 'bottom' }).setLngLat(pin.place).addTo(this.map) })
@@ -144,6 +147,7 @@ export class Pins {
       return
     }
     pin.el.classList.toggle('explicit', card.explicit)
+    pin.el.classList.remove('unsaid')
     const said = pin.el.querySelector('.said')
     // several photos have no one name or value to say
     said.replaceChildren(...(pin.count > 1 ? [] : [card.name != null && line('name', card.name), ...card.lines.map(drawn)].filter(Boolean)))
@@ -157,12 +161,14 @@ export class Pins {
   async #ask() {
     this.asking = null
     const there = new Set([...this.shown.values()].map((p) => p.id))
-    const ids = [...this.wanted].filter((id) => there.has(id)).slice(0, 500)
-    this.wanted.clear()
-    if (!ids.length) return
+    const ids = [...this.wanted].filter((id) => there.has(id)).slice(0, CARDS_MOST)
+    if (!ids.length) return this.wanted.clear()
+    for (const id of ids) this.wanted.delete(id)
+    // none when one of them was just deleted
     const cards = await this.curio.view.cards({ ids }).catch(() => [])
-    cards.forEach((c, i) => this.cards.set(ids[i], c))
+    ids.forEach((id, i) => (cards[i] ? this.cards.set(id, cards[i]) : this.wanted.add(id)))
     for (const pin of this.shown.values()) if (this.cards.has(pin.id)) this.#dress(pin)
+    if (this.wanted.size) this.asking ??= setTimeout(() => this.#ask(), cards.length ? 0 : 1000)
   }
 }
 

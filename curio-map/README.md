@@ -11,11 +11,11 @@ Shows photos on a world map by the location in their files. The map is on this c
 ## How it works
 
 - The view shows assets whose files have a GPS position, which Curio reads into the fields **Latitude** and **Longitude**. Curio's search and Filter bar narrow them. **Display** sets the size of the pins and whether they show names, extensions, format badges and card fields. There is no sort order.
-- **Ctrl** with the wheel changes the size of the pins, as over Curio's grid. Zooming the map leaves it as it is.
+- **Ctrl** with the wheel changes the size of the pins, as over Curio's grid. Zooming the map, also by a pinch on a touchpad, leaves it as it is.
 - Photos whose pins would lie on each other share one with their number. A click selects a photo or a whole group, Ctrl adds to the selection, a double-click opens the photo or comes closer to the group. A right-click opens Curio's own menu.
 - A group taken at one place, which would never part, opens in Curio's grid, named after the nearest town on the map. Back returns to the map with its search and filters.
 - The buttons at the top left come closer, move away, show all photos, show the photos of the area on screen in the grid, and download street maps.
-- The world map ends at zoom 5: countries, larger towns, main roads. Closer than that it is only drawn larger. **Download street maps** adds every street down to zoom 14, a few kilometers around all photos or for the area on screen, and says the size before it starts. Berlin takes about 30 MB, the photos of one trip to a city 10 to 20 MB.
+- The world map ends at zoom 5: countries, larger towns, main roads. Closer than that it is only drawn larger. **Download street maps** adds every street down to zoom 14, a few kilometers around all photos or for the area on screen, and asks before it looks up the size at the site and again with the size before it starts. Berlin takes about 30 MB, the photos of one trip to a city 10 to 20 MB.
 - Street maps come from the Protomaps build of OpenStreetMap at source.coop, as the parts of one large file that are needed. That server can tell which areas were asked for. They are kept in `plugin-data/curio.map/streets/` in Curio's app data directory, for every library, and removed in **Settings › Plugins › Map** or with the plugin.
 - Names are shown in Curio's language where the map has them, with the fonts of the computer. The colors follow Curio's theme.
 - The view starts where it was left. A search or filter without a photo in view moves the map to what was found.

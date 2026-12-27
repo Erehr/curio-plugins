@@ -47,12 +47,19 @@ function makeMap(at) {
   map.touchZoomRotate.disableRotation()
   map.addControl(new ScaleControl({ maxWidth: 110 }), 'bottom-left')
   map.addControl(new AttributionControl({ compact: false }), 'bottom-right')
-  map.on('error', ({ error }) => curio.plugin.log({ text: String(error?.message ?? error) }).catch(() => {}))
+  map.on('error', ({ error }) => curio.plugin.log({ message: String(error?.message ?? error), level: 'error' }).catch(() => {}))
   map.on('click', () => curio.selection.set({ ids: [] }).catch(() => {}))
   map.on('move', () => (drawing ??= requestAnimationFrame(() => ((drawing = null), pins.draw()))))
   map.on('moveend', keepPlace)
 }
 let drawing = null
+// the credit would open in place of the map
+$('map').addEventListener('click', (e) => {
+  const link = e.target.closest('a')
+  if (!link) return
+  e.preventDefault()
+  curio.app.openUrl({ url: link.href }).catch(failed)
+})
 
 let keeping = null
 function keepPlace() {
@@ -78,6 +85,8 @@ const inView = (list) => {
 // ------------------------------------------------------------------ the photos
 
 let shown = { query: null, looks: null, size: 200 }
+/** Longitudes run past 180° up to here, the sea between Alaska and Siberia, so that places on both sides of 180° are near each other. */
+const SEAM = -169
 let reading = 0
 /** Reads what Curio finds for `query`. A new search moves the map to its photos when none would be in view. */
 async function read(anew) {
@@ -85,7 +94,7 @@ async function read(anew) {
   const { query } = shown
   const { ids, values: [lats, lons] } = await curio.item.values({ query, keys: ['gps_lat', 'gps_lon'] })
   if (mine !== reading) return
-  photos = ids.map((id, i) => ({ id, lat: lats[i], lon: lons[i] })).filter((p) => p.lat != null && p.lon != null)
+  photos = ids.map((id, i) => ({ id, lat: lats[i], lon: lons[i] < SEAM ? lons[i] + 360 : lons[i] })).filter((p) => p.lat != null && p.lon != null)
   pins.set(photos)
   $('none').hidden = photos.length > 0
   $('none').textContent = query === LOCATED ? 'No photos with a location' : 'No matches'
@@ -132,12 +141,14 @@ async function resize(by) {
     telling = false
   }
 }
+/** A pinch on a touchpad, which the browser tells as a whole turn of the wheel by a few pixels, with a Ctrl nobody pressed. */
+const pinched = (e) => Math.abs(e.deltaY) < 15 && e.wheelDeltaY % 120 === 0
 // as over Curio's grid, where the map would take it for coming closer
 window.addEventListener('wheel', (e) => {
-  if (!e.ctrlKey) return
+  if (!e.ctrlKey || pinched(e)) return
   e.preventDefault()
   e.stopPropagation()
-  if (pins) resize(1 - e.deltaY * SIZE_STEP).catch(failed)
+  if (pins) resize(Math.exp(-e.deltaY * SIZE_STEP)).catch(failed)
 }, { capture: true, passive: false })
 
 let again = null
@@ -149,17 +160,22 @@ function readSoon() {
 
 // ------------------------------------------------------------------ what is done on it
 
-let chosen = []
+let chosen = new Set()
 async function choose(ids) {
-  chosen = ids
+  chosen = new Set(ids)
   pins.select(ids)
-  await curio.selection.set({ ids })
+  await curio.selection.set({ ids: [...ids] }).catch(failed)
 }
 
 const on = {
-  pick: (ids, e) => choose(!(e.ctrlKey || e.metaKey) ? ids : ids.every((id) => chosen.includes(id)) ? chosen.filter((id) => !ids.includes(id)) : [...new Set([...chosen, ...ids])]).catch(failed),
+  pick(ids, e) {
+    const next = new Set(e.ctrlKey || e.metaKey ? chosen : [])
+    const off = ids.every((id) => next.has(id))
+    for (const id of ids) off ? next.delete(id) : next.add(id)
+    choose(next)
+  },
   menu: async (ids) => {
-    if (!ids.some((id) => chosen.includes(id))) await choose(ids)
+    if (!ids.some((id) => chosen.has(id))) await choose(ids)
     await curio.selection.menu().catch(failed)
   },
   /** A photo opens; a group comes closer until its photos part, and those taken at one place are listed. */
@@ -183,7 +199,7 @@ const NEAR_KM = 40
 /** The name of the town nearest to a place, as far as the map has one there. */
 function nameNear([lon, lat]) {
   const towns = ['streets', 'world'].flatMap((source) => map.querySourceFeatures(source, { sourceLayer: 'places', filter: ['==', 'kind', 'locality'] }))
-  const far = ([x, y]) => Math.hypot((x - lon) * Math.cos((lat * Math.PI) / 180), y - lat) * 111
+  const far = ([x, y]) => Math.hypot((((x - lon + 540) % 360) - 180) * Math.cos((lat * Math.PI) / 180), y - lat) * 111
   const near = towns.map((f) => ({ name: f.properties[`name:${language()}`] ?? f.properties['name:en'] ?? f.properties.name, km: far(f.geometry.coordinates) })).filter((t) => t.name && t.km < NEAR_KM).sort((a, b) => a.km - b.km)[0]
   return near?.name ?? 'Photos taken here'
 }
@@ -194,21 +210,19 @@ $('fit').onclick = () => show(photos)
 $('list').onclick = () => showInGrid(inView(photos), 'Photos in this area')
 
 $('get').onclick = async () => {
-  $('get').classList.add('working')
+  $('get').disabled = true
   try {
     const { id } = await curio.ui.menu({ items: [{ id: 'photos', label: 'Around all photos', icon: 'photo', disabled: !photos.length }, { id: 'area', label: 'This area', icon: 'map-2' }] })
     if (!id) return
     const b = map.getBounds()
-    const got = await streets.get(id === 'photos' ? { places: photos.map((p) => [p.lat, p.lon]) } : { area: { west: Math.max(-180, b.getWest()), south: b.getSouth(), east: Math.min(180, b.getEast()), north: b.getNorth() } })
-    if (got) refreshStreets()
+    await streets.get(id === 'photos' ? { places: photos.map((p) => [p.lat, p.lon]) } : { area: { west: b.getWest(), south: b.getSouth(), east: b.getEast(), north: b.getNorth() } })
   } catch (e) {
     if (e.name !== 'AbortError') failed(e)
   } finally {
-    $('get').classList.remove('working')
+    $('get').disabled = false
   }
 }
-const refreshStreets = () => map.getSource('streets')?.setTiles([streetTiles()])
-streets.onRemoved = refreshStreets
+streets.onChanged = () => map?.getSource('streets')?.setTiles([streetTiles()])
 
 // ------------------------------------------------------------------ what comes from Curio
 
@@ -218,20 +232,21 @@ pins = new Pins(map, curio, on)
 
 curio.on('view.changed', ({ data }) => follow(data).catch(failed))
 curio.on('selection.changed', ({ data }) => {
-  const mine = data.ids.length === Math.min(chosen.length, 1000) && data.ids.every((id) => chosen.includes(id))
+  const mine = data.count === chosen.size && data.ids.every((id) => chosen.has(id))
   if (mine) return
-  chosen = data.ids
+  chosen = new Set(data.ids)
   pins.select(chosen)
   // stepped to elsewhere, as in the viewer or with the arrow keys
-  const at = data.count === 1 && photos.find((p) => p.id === chosen[0])
+  const at = data.count === 1 && photos.find((p) => p.id === data.ids[0])
   if (at && !inView([at]).length) map.easeTo({ center: [at.lon, at.lat] })
 })
-for (const event of ['items.added', 'items.removed', 'tags.changed']) curio.on(event, readSoon)
-curio.on('items.changed', ({ data }) => {
-  if (data.what === 'thumbnail') return pins.forget(data.ids)
+for (const event of ['items.added', 'items.removed']) curio.on(event, readSoon)
+const reread = () => {
   pins.forget()
   readSoon()
-})
+}
+curio.on('items.changed', ({ data }) => (data.what === 'thumbnail' ? pins.forget(data.ids) : reread()))
+curio.on('tags.changed', reread)
 curio.on('plugin.show', () => map.resize())
 window.addEventListener('curio-theme', () => map && restyle())
 window.addEventListener('curio-language', () => map && restyle())

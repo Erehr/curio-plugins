@@ -11,6 +11,8 @@ const PACKAGES = [
   { name: 'fflate', version: '0.8.4', files: { 'esm/browser.js': 'fflate.mjs', LICENSE: 'LICENSE-fflate.txt' } },
   { name: '@protomaps/basemaps', version: '5.7.2', files: { 'dist/esm/index.js': 'basemaps.mjs' } },
 ]
+// their packages leave these out
+const LICENSES = { 'LICENSE-pmtiles.txt': 'https://raw.githubusercontent.com/protomaps/PMTiles/main/LICENSE', 'LICENSE-basemaps.txt': 'https://raw.githubusercontent.com/protomaps/basemaps/main/LICENSE.md' }
 // what they import by name is beside them
 const IMPORTS = /(from\s*)["'](fflate)["']/g
 
@@ -31,6 +33,11 @@ await Promise.all(PACKAGES.map(async (p) => {
   fs.rmSync(tmp, { recursive: true })
   console.log(`${p.name} ${p.version}`)
 }))
+for (const [to, url] of Object.entries(LICENSES)) {
+  const r = await fetch(url)
+  if (!r.ok) throw new Error(`${to}: ${r.status}`)
+  fs.writeFileSync(path.join(lib, to), await r.text())
+}
 
 const { PLANET, WORLD_ZOOM, cut, mapAt, plan } = await import('./js/archive.js')
 const planet = mapAt(PLANET)

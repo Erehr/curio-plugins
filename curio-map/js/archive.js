@@ -8,12 +8,11 @@ export const WORLD_ZOOM = 5
 export const STREET_ZOOM = 14
 
 const LATITUDE_MOST = 85.0511
-/** Where a place is on a map of 2^z × 2^z tiles. */
+/** Where a place is on a map of 2^z × 2^z tiles; past 180° it goes on beyond the map's edge. */
 export function tileOf(lat, lon, z) {
   const n = 2 ** z
   const s = Math.sin((Math.max(-LATITUDE_MOST, Math.min(LATITUDE_MOST, lat)) * Math.PI) / 180)
-  const at = (v) => Math.max(0, Math.min(n - 1, Math.floor(v * n)))
-  return [at((lon + 180) / 360), at(0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI))]
+  return [Math.floor(((lon + 180) / 360) * n), Math.max(0, Math.min(n - 1, Math.floor((0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * n)))]
 }
 
 const add = (to, z, x0, y0, x1, y1) => {
@@ -108,7 +107,7 @@ export async function cut(map, file, progress = () => {}, signal) {
   const header = await map.getHeader()
   const parts = new Array(file.ranges.length)
   await atOnce(REQUESTS, file.ranges.entries(), async ([i, r]) => {
-    const { data } = await map.source.getBytes(header.tileDataOffset + r.start, r.end - r.start, signal)
+    const { data } = await map.source.getBytes(header.tileDataOffset + r.start, r.end - r.start, signal, header.etag)
     // a Blob each, which the web view may keep on disk
     parts[i] = new Blob([data])
     progress(r.end - r.start)
@@ -201,19 +200,5 @@ class BlobSource {
 }
 
 /** Reads a map from an address, a part at a time. */
-class RangeSource {
-  constructor(url, key = url) {
-    Object.assign(this, { url, key })
-  }
-  getKey() {
-    return this.key
-  }
-  async getBytes(offset, length, signal) {
-    const r = await fetch(this.url, { signal, headers: { range: `bytes=${offset}-${offset + length - 1}` } })
-    if (r.status !== 206) throw new Error(r.ok ? 'The map can only be read whole there' : `The map can't be read (${r.status})`)
-    return { data: await r.arrayBuffer() }
-  }
-}
-
-export const mapAt = (url, key) => new PMTiles(new RangeSource(url, key))
+export const mapAt = (url) => new PMTiles(url)
 export const mapIn = (blob, key) => new PMTiles(new BlobSource(blob, key))
