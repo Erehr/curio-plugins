@@ -45,8 +45,10 @@ export class Vectors {
   async load() {
     const files = (await this.curio.plugin.cache.list()).filter((f) => f.name.startsWith(`${this.key}.`))
     this.shards = await Promise.all(files.map(async ({ name }) => {
+      // one that can't be read now may be whole, so this fails and nothing is written
+      const bytes = await (await this.curio.plugin.cache.get({ name })).arrayBuffer()
       try {
-        return { name, rows: unpack(await (await this.curio.plugin.cache.get({ name })).arrayBuffer(), this.dim), changed: false }
+        return { name, rows: unpack(bytes, this.dim), changed: false }
       } catch {
         // what a damaged file held is made again
         return { name, rows: [], changed: true }

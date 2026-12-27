@@ -6,13 +6,15 @@ const PART = 300
 
 const sentences = new Intl.Segmenter(undefined, { granularity: 'sentence' })
 const tidy = (s) => s.replace(/[_\s]+/g, ' ').trim()
-// two letters, or one of a script in which one can be a word
-const hasWord = (s) => /\p{L}{2}|[^\P{L}\p{Script=Latin}]/u.test(s)
+// two letters, or one of a script in which one can be a word, or a tag such as `3D`
+const hasWord = (s) => /\p{L}{2}|[^\P{L}\p{Script=Latin}]|^\d\p{L}$/u.test(s)
 // `3D`, but not `1234`, `DSC04417` or a piece of a hash
 const isWord = (w) => !/\d/.test(w) || /[^\P{L}\p{Script=Latin}]/u.test(w) || (w.length <= 3 && /\p{L}/u.test(w))
+// `beach12`, one of a series
+const NUMBERED = /^(\p{L}{3,})\d{1,3}$/u
 
 /** The words of a file's or folder's name, without which camera and download names come down to a few that many assets share. */
-export const nameOf = (name, ext) => (ext && name.toLowerCase().endsWith(`.${ext}`) ? name.slice(0, -ext.length - 1) : name).split(/[\s_+-]+/).filter(isWord).join(' ')
+export const nameOf = (name, ext) => (ext && name.toLowerCase().endsWith(`.${ext}`) ? name.slice(0, -ext.length - 1) : name).split(/[\s_+.,()[\]-]+/).map((w) => w.replace(NUMBERED, '$1')).filter(isWord).join(' ')
 
 function partsOf(note) {
   const text = note.slice(0, NOTE).replace(/<[^>]*>|https?:\/\/\S+/g, ' ')

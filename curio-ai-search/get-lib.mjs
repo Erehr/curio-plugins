@@ -9,6 +9,8 @@ const PACKAGES = [
   { name: '@huggingface/transformers', version: '4.3.2', files: ['dist/transformers.min.js', 'LICENSE'] },
   { name: 'onnxruntime-web', version: '1.31.0-dev.20260914-8d85527a0', files: ['dist/ort-wasm-simd-threaded.asyncify.mjs', 'dist/ort-wasm-simd-threaded.asyncify.wasm'] },
 ]
+// its package leaves this out
+const LICENSES = { 'LICENSE-onnxruntime.txt': 'https://raw.githubusercontent.com/microsoft/onnxruntime/main/LICENSE' }
 
 const lib = path.join(import.meta.dirname, 'lib')
 fs.mkdirSync(lib, { recursive: true })
@@ -23,4 +25,9 @@ for (const p of PACKAGES) {
   for (const f of p.files) fs.copyFileSync(path.join(tmp, 'package', f), path.join(lib, f === 'LICENSE' ? 'LICENSE-transformers.txt' : path.basename(f)))
   fs.rmSync(tmp, { recursive: true })
   console.log(`${p.name} ${p.version}`)
+}
+for (const [to, url] of Object.entries(LICENSES)) {
+  const r = await fetch(url)
+  if (!r.ok) throw new Error(`${to}: ${r.status}`)
+  fs.writeFileSync(path.join(lib, to), await r.text())
 }

@@ -14,7 +14,7 @@ export class Indexer {
   /** `tell` hears of every change: `{ done, total, texts, running, error }`, where `texts` says that the counts are of texts. */
   constructor(curio, embedder, vectors, texts, detail, tell) {
     const { card, texts: { atOnce } } = embedder.model
-    Object.assign(this, { curio, embedder, vectors, texts, detail, tell, items: new Map(), tags: new Set(), pictured: 0, skipped: new Set(), left: [], unread: [], wording: new Set(), refused: new Set(), taken: new Map(), atOnce: card ? detail.atOnce : 1, textsAtOnce: card ? atOnce : 1, restUntil: 0, wanted: false, running: false, error: null, work: Promise.resolve() })
+    Object.assign(this, { curio, embedder, vectors, texts, detail, tell, items: new Map(), tags: new Set(), pictured: 0, skipped: new Map(), left: [], unread: [], wording: new Set(), refused: new Set(), taken: new Map(), atOnce: card ? detail.atOnce : 1, textsAtOnce: card ? atOnce : 1, restUntil: 0, wanted: false, running: false, error: null, work: Promise.resolve() })
   }
 
   /** Reads which items there are and what is left to do. With `ids`, only those are read again. */
@@ -31,12 +31,19 @@ export class Indexer {
     const pictured = [...items.values()].filter((i) => i.pictured)
     this.pictured = pictured.length
     this.vectors.keep((id) => items.get(id)?.pictured)
-    this.left = pictured.filter((i) => i.ok && this.taken.get(i.id) !== i.stamp && !this.vectors.has(i.id, i.stamp) && !this.skipped.has(`${i.id}:${i.stamp}`))
+    this.left = pictured.filter((i) => i.ok && this.taken.get(i.id) !== i.stamp && !this.vectors.has(i.id, i.stamp) && this.skipped.get(i.id) !== i.stamp)
     this.wording = new Set([...items.values()].flatMap((i) => i.texts))
     this.texts.keep((t) => this.wording.has(t))
     // those of like length together, as the model takes all at once for as long as the longest
     this.unread = [...this.wording].filter((t) => !this.texts.has(t, '') && !this.refused.has(t)).sort((a, b) => a.length - b.length)
     this.#report()
+  }
+
+  /** Lets the pictures of `ids` be read again, as their thumbnails are new. */
+  forget(ids) {
+    const those = new Set(ids)
+    for (const id of those) for (const known of [this.skipped, this.taken]) known.delete(id)
+    this.vectors.keep((id) => !those.has(id))
   }
 
   /** Whether a tag that items had is no longer in the library under that name. */
@@ -47,8 +54,15 @@ export class Indexer {
 
   /** Adds the items that `query` finds to `found`. */
   async #read(query, found) {
-    for (let offset = 0; ; offset += PAGE) {
+    for (let offset = 0, before = 0; ; offset += PAGE) {
       const { items, total } = await this.curio.item.query({ query, sort: 'imported', offset, limit: PAGE })
+      // with some deleted meanwhile, others moved to a page already read
+      if (total < before) {
+        before = 0
+        offset = -PAGE
+        continue
+      }
+      before = total
       for (const i of items) {
         for (const t of i.tags) this.tags.add(t)
         found.set(i.id, { id: i.id, name: i.name, pictured: PICTURED.includes(i.kind), stamp: `${i.modified}:${i.size}`, ok: i.status === 'Available', own: textsOf(i), folders: i.folders.map((f) => f.id), path: i.path })
@@ -141,12 +155,12 @@ export class Indexer {
       // changed or gone meanwhile
       if (this.items.get(id)?.stamp !== stamp) continue
       if (vectors.get(id)) this.vectors.put(id, stamp, [vectors.get(id)])
-      else this.skipped.add(`${id}:${stamp}`)
+      else this.skipped.set(id, stamp)
     }
     open.shift()
   }
 
-  async #save() {
+  async save() {
     await this.vectors.save()
     await this.texts.save()
   }
@@ -169,7 +183,7 @@ export class Indexer {
         else await this.#nextPictures(open)
         this.#report()
         if (Date.now() - saved > SAVE_MS) {
-          await this.#save()
+          await this.save()
           saved = Date.now()
         }
       }
@@ -178,7 +192,9 @@ export class Indexer {
     }
     this.left.unshift(...open.flatMap((g) => g.items).filter((i) => this.items.get(i.id)?.stamp === i.stamp))
     this.taken.clear()
-    await this.#save().catch((e) => (this.error ??= e))
+    await this.save().catch((e) => (this.error ??= e))
+    // found while the last ones were saved
+    if (this.wanted && !this.error && (this.unread.length || this.left.length)) return this.#run()
     this.running = false
     this.#report()
   }

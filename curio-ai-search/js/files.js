@@ -23,7 +23,7 @@ export const readFile = (model, file) => curio.plugin.data.get({ name: nameOf(mo
 async function keep(model, file, blob) {
   const { url } = await curio.plugin.data.writeUrl({ name: nameOf(model, file) })
   const res = await fetch(url, { method: 'PUT', body: blob })
-  if (!res.ok) throw new Error((await res.json()).error.message)
+  if (!res.ok) throw new Error((await res.json().catch(() => null))?.error?.message ?? `The model can't be saved (${res.status})`)
 }
 
 /** Gets what is missing of the model, telling `progress` the percentage. Only this uses the network. */

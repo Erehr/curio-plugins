@@ -19,7 +19,9 @@ let settings = { detail: 'standard', paused: false }
 let vectors = null
 let texts = null
 let indexer = null
+// whether the model is there, and whether the index is read
 let ready = false
+let opened = false
 let words = ''
 let like = null
 let viewed = true
@@ -39,6 +41,8 @@ const list = (ids, title) => curio.view.showItems({ ids, title })
 async function find() {
   const mine = ++search
   if (!ready) return
+  // which searches by itself once it is read, and may have failed before
+  if (!opened) return inTurn(() => opened || openIndex())
   if (!like && !words) return list(null)
   try {
     if (like) {
@@ -113,7 +117,7 @@ let changed = []
 function lookSoon(ids) {
   changed = changed && ids && [...changed, ...ids]
   clearTimeout(looking)
-  looking = setTimeout(() => inTurn(() => ready && look()), 2000)
+  looking = setTimeout(() => inTurn(() => opened && look()), 2000)
 }
 
 async function look(all) {
@@ -125,10 +129,12 @@ async function look(all) {
     changed = null
     throw e
   }
-  if (!settings.paused) indexer.start()
+  if (settings.paused) await indexer.save()
+  else indexer.start()
 }
 
 async function openIndex() {
+  opened = false
   await indexer?.stop()
   const detail = detailOf(model, settings.detail)
   vectors = new Vectors(curio, keyOf(model, detail), model.dim)
@@ -136,6 +142,7 @@ async function openIndex() {
   indexer = new Indexer(curio, embedder, vectors, texts, detail, told)
   await Promise.all([vectors.load(), texts.load()])
   await look(true)
+  opened = true
   await find()
 }
 
@@ -153,6 +160,7 @@ async function begin() {
   $('setup').hidden = ready
   embedder.hold(ready && onShow())
   if (ready) return openIndex()
+  opened = false
   await indexer?.stop()
   await embedder.unload()
   await list(null)
@@ -200,7 +208,7 @@ curio.on('plugin.settingsChanged', ({ data }) => inTurn(async () => {
   const was = settings
   settings = { ...settings, ...data }
   if (!ready) return
-  if (settings.detail !== was.detail) await openIndex()
+  if (settings.detail !== was.detail || !opened) await openIndex()
   else if (settings.paused) await indexer.stop()
   else if (was.paused) await look()
 }))
@@ -210,8 +218,7 @@ channel.onmessage = ({ data }) => inTurn(async () => {
   await indexer.stop()
   await vectors.clear()
   await texts.clear()
-  await indexer.look()
-  await find()
+  await openIndex()
 })
 
 let typing = null
@@ -238,7 +245,11 @@ curio.on('view.changed', ({ data }) => {
 })
 document.addEventListener('visibilitychange', () => embedder.hold(ready && onShow()))
 
-for (const event of ['items.added', 'items.removed', 'items.changed']) curio.on(event, ({ data }) => lookSoon(data.ids.length ? data.ids : null))
+for (const event of ['items.added', 'items.removed', 'items.changed']) curio.on(event, ({ data }) => {
+  if (data.what === 'palette') return
+  if (data.what === 'thumbnail') indexer?.forget(data.ids)
+  lookSoon(data.ids.length ? data.ids : null)
+})
 // also told of when a tag is given to an item, and without the items that a renamed or deleted one was on
 for (const event of ['tags.changed', 'folders.changed']) curio.on(event, () => lookSoon([]))
 
