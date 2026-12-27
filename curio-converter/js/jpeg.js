@@ -504,16 +504,16 @@ function writeScan(frame, scan) {
 // ---------------------------------------------------------------- pictures behind the first
 
 const MPF = 'MPF\0'
-/** Phones put more pictures behind the end of a JPG, such as its bright parts for HDR, and list where they begin. Moves that list along with them. */
-function movePictures(b, was, now) {
-  let i = 2
-  while (b[i] === 0xff && b[i + 1] !== 0xda) {
-    const marker = b[i + 1]
-    const at = i + 4
-    const end = i + 2 + ((b[i + 2] << 8) | b[i + 3])
-    i = end
-    if (marker !== 0xe2 || String.fromCharCode(...b.subarray(at, at + 4)) !== MPF) continue
-    const v = new DataView(b.buffer, b.byteOffset + at + 4, end - at - 4)
+/** Phones put more pictures behind the end of a JPG, such as its bright parts for HDR, and list where they begin, counted from the list. Corrects that in `b`, which has the segments `kept` of `file` and a first picture of `now` bytes instead of `was`. */
+function movePictures(b, file, kept, was, now) {
+  let end = 2
+  for (const { marker, data } of kept) {
+    const at = end + 4
+    end = at + data.length
+    if (marker !== 0xe2 || String.fromCharCode(...data.subarray(0, 4)) !== MPF) continue
+    // Google's Ultra HDR has the Huffman tables before the list, and those go into the scans
+    const by = now - was - (at - (data.byteOffset - file.byteOffset))
+    const v = new DataView(b.buffer, b.byteOffset + at + 4, data.length - 4)
     const le = v.getUint16(0) === 0x4949
     const ifd = v.getUint32(4, le)
     for (let n = 0; n < v.getUint16(ifd, le); n++) {
@@ -523,7 +523,7 @@ function movePictures(b, was, now) {
       for (let k = 0; k < v.getUint32(e + 4, le) / 16; k++) {
         const size = list + k * 16 + 4
         if (!k) v.setUint32(size, now, le)
-        else if (v.getUint32(size + 4, le)) v.setUint32(size + 4, v.getUint32(size + 4, le) + now - was, le)
+        else if (v.getUint32(size + 4, le)) v.setUint32(size + 4, v.getUint32(size + 4, le) + by, le)
       }
     }
   }
@@ -537,17 +537,16 @@ function same(a, b) {
   return true
 }
 
-/** The JPG `b` with the same picture in fewer bytes. `keeps(marker, data)` says which of its segments stay, and `all` whether what follows its end does. */
-export function repackJpeg(b, { keeps = () => true, all = true } = {}) {
+/** The JPG `b` with the same picture in fewer bytes. */
+export function repackJpeg(b) {
   const { kept, frame, after } = read(b)
-  const stays = kept.filter((s) => s.marker < 0xe0 || keeps(s.marker, s.data))
-  const picture = join(Uint8Array.of(0xff, 0xd8), ...stays.map((s) => marked(s.marker, s.data)), ...scansOf(frame).flatMap((s) => writeScan(frame, s)), Uint8Array.of(0xff, 0xd9))
+  const picture = join(Uint8Array.of(0xff, 0xd8), ...kept.map((s) => marked(s.marker, s.data)), ...scansOf(frame).flatMap((s) => writeScan(frame, s)), Uint8Array.of(0xff, 0xd9))
   // read again, so that no mistake here can cost a picture
   const again = read(picture).frame
   if (!frame.parts.every((c, i) => same(c.data, again.parts[i].data))) refuse('not the same')
   const { width, height } = frame
-  if (!all || !after.length) return { bytes: picture, width, height }
+  if (!after.length) return { bytes: picture, width, height }
   const out = join(picture, after)
-  movePictures(out, b.length - after.length, picture.length)
+  movePictures(out, b, kept, b.length - after.length, picture.length)
   return { bytes: out, width, height }
 }

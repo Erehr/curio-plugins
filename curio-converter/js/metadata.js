@@ -24,12 +24,14 @@ function u32(...numbers) {
 }
 const u16 = (...numbers) => Uint8Array.from(numbers.flatMap((n) => [(n >> 8) & 255, n & 255]))
 
+/** The brands an AVIF gives itself, `avis` for an animated one. */
+export const brands = (b) => ascii(b, 8, Math.min(64, view(b).getUint32(0) - 8))
 /** The type a file really is, whatever its name says. */
 export function typeOf(b) {
   if (b[0] === 0xff && b[1] === 0xd8) return 'jpg'
   if (b[0] === 0x89 && starts(b, 1, 'PNG')) return 'png'
   if (starts(b, 0, 'RIFF') && starts(b, 8, 'WEBP')) return 'webp'
-  if (starts(b, 4, 'ftyp') && /avi[fs]/.test(ascii(b, 8, Math.min(32, view(b).getUint32(0) - 8)))) return 'avif'
+  if (starts(b, 4, 'ftyp') && /avi[fs]/.test(brands(b))) return 'avif'
   if (starts(b, 0, 'GIF8')) return 'gif'
   if (starts(b, 0, 'BM')) return 'bmp'
   return null
@@ -76,6 +78,18 @@ function writeJpeg(b, { exif, xmp }, left) {
   const [first] = segments(b)
   const at = first?.marker === 0xe0 ? first.end : 2
   return join(b.subarray(0, at), ...add, b.subarray(at))
+}
+
+/** What a JPG keeps without its metadata: how its colors are meant. */
+const COLORS = { 0xe0: 'JFIF', 0xe2: 'ICC_PROFILE', 0xee: 'Adobe' }
+function bareJpeg(b) {
+  const parts = [...segments(b)]
+  const from = parts.at(-1)?.end ?? 2
+  // phones put a video or more pictures behind the end
+  let end = from
+  while (end < b.length && (b[end] !== 0xff || b[end + 1] !== 0xd9)) end++
+  const kept = parts.filter(({ marker, data }) => marker < 0xe0 || (marker in COLORS && starts(data, 0, COLORS[marker])))
+  return join(b.subarray(0, 2), ...kept.map((s) => b.subarray(s.start, s.end)), b.subarray(from, end + 2))
 }
 
 // ---------------------------------------------------------------- PNG
@@ -141,8 +155,7 @@ function writePng(b, { exif, xmp, chunks: kept = [] }) {
   return join(b.subarray(0, at), ...add, b.subarray(at))
 }
 
-/** A PNG without what describes it, the rest as it is. */
-export const barePng = (b) => join(b.subarray(0, 8), ...[...chunks(b)].filter((c) => !['eXIf', 'tIME', ...TEXT_CHUNKS].includes(c.type)).map((c) => c.raw))
+const barePng = (b) => join(b.subarray(0, 8), ...[...chunks(b)].filter((c) => !['eXIf', 'tIME', ...TEXT_CHUNKS].includes(c.type)).map((c) => c.raw))
 
 // ---------------------------------------------------------------- WebP
 
@@ -169,13 +182,19 @@ function readWebp(b) {
   return out
 }
 
-function writeWebp(b, { exif, xmp }, { width, height, alpha }) {
+function bareWebp(b) {
+  const parts = [...riff(b)].filter((p) => p.type !== 'EXIF' && p.type !== 'XMP ')
+  return part('RIFF', join(bytesOf('WEBP'), ...parts.map(({ type, data }) => part(type, type === 'VP8X' ? join(Uint8Array.of(data[0] & ~0x0c), data.subarray(1)) : data))))
+}
+
+function writeWebp(b, { exif, xmp }, { width, height }) {
   const parts = [...riff(b)]
   const head = new Uint8Array(10)
   const old = parts.find((p) => p.type === 'VP8X')
   if (old) head.set(old.data)
   else {
-    head[0] = alpha ? 0x10 : 0
+    // a see-through lossy picture has this part already, a lossless one says so itself
+    head[0] = (parts.find((p) => p.type === 'VP8L')?.data[4] ?? 0) & 0x10
     for (const [at, n] of [[4, width - 1], [7, height - 1]]) for (let k = 0; k < 3; k++) head[at + k] = (n >> (8 * k)) & 255
   }
   if (exif) head[0] |= 0x08
@@ -298,8 +317,21 @@ const READ = { jpg: readJpeg, png: readPng, webp: readWebp, avif: readAvif }
 
 /** What the file `b` of `type` says besides its pixels. What can't be read is left out. */
 export async function readMetadata(b, type) {
-  const meta = (await READ[type]?.(b)) || {}
-  return { ...meta, orientation: orientationOf(meta.exif) }
+  let meta = null
+  try {
+    meta = await READ[type]?.(b)
+  } catch {}
+  return { ...meta, orientation: orientationOf(meta?.exif) }
+}
+
+const BARE = { jpg: bareJpeg, png: barePng, webp: bareWebp }
+/** The file `b` of `type` without what it says besides its pixels, which stay as they are, and so does how it is turned. Null for an AVIF. */
+export async function bare(b, type) {
+  const out = BARE[type]?.(b)
+  const { orientation } = await readMetadata(b, type)
+  // without this header a WebP has no room for it
+  if (!out || orientation < 2 || orientation > 8 || (type === 'webp' && !starts(out, 12, 'VP8X'))) return out ?? null
+  return writeMetadata(out, type, { exif: withTags(null, [{ tag: 0x0112, type: 3, bytes: Uint8Array.of(0, orientation) }]) }, {}).bytes
 }
 
 // JSON of a node graph, in characters every reader of EXIF text takes
@@ -337,20 +369,20 @@ function textsAsExif(exif, texts, most, left) {
 }
 
 /** The file `b` of `type` with `meta` of the original added. `turned` says that its pixels are upright already. Answers the names of what had no room as `left`. */
-export function writeMetadata(b, type, meta, { width, height, alpha, turned }) {
+export function writeMetadata(b, type, meta, { width, height, turned }) {
   const left = []
   // Curio, as other programs, reads no larger EXIF in an AVIF than a JPG can hold
   const most = type === 'jpg' || type === 'avif' ? LONGEST_SEGMENT - 8 : Infinity
   let { exif, xmp } = meta
-  if (exif && turned) exif = upright(exif)
-  if (xmp && turned) xmp = bytesOf(text.decode(xmp).replace(/(tiff:Orientation(?:="|>))[2-8]/g, '$11'))
+  if (exif && turned) exif = upright(exif, width, height)
+  if (xmp && turned) xmp = bytesOf(text.decode(xmp).replace(/(tiff:Orientation(?:=["']|>))[2-8]/g, '$11'))
   if (exif && exif.length > most) {
     exif = undefined
     left.push('EXIF')
   }
   if (type !== 'png' && meta.texts) exif = textsAsExif(exif, meta.texts, most, left)
   const all = { ...meta, exif, xmp }
-  if (!exif && !xmp && !meta.chunks?.length) return { bytes: b, left }
+  if (!exif && !xmp && (type !== 'png' || !meta.chunks?.length)) return { bytes: b, left }
   const write = { jpg: writeJpeg, png: writePng, webp: writeWebp, avif: writeAvif }[type]
-  return { bytes: type === 'webp' ? write(b, all, { width, height, alpha }) : write(b, all, left), left }
+  return { bytes: type === 'webp' ? write(b, all, { width, height }) : write(b, all, left), left }
 }

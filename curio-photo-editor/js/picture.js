@@ -1,21 +1,27 @@
 // A picture's file as pixels, upright.
-import { ENCODERS } from './encoders.js'
-import { chunks, riff, writeMetadata } from './metadata.js'
-import { withTags } from './tiff.js'
+import { brands, chunks, riff } from './metadata.js'
 
 export const MIME = { jpg: 'image/jpeg', png: 'image/png', webp: 'image/webp', avif: 'image/avif', gif: 'image/gif', bmp: 'image/bmp' }
 /** The longest side a file of each type can have. */
 export const LONGEST_SIDE = { jpg: 65500, webp: 16383, avif: 65535, png: 65535 }
 
+/** Whether a GIF has more than one picture. */
+function moves(b) {
+  const colors = (x) => (x & 0x80 ? 6 << (x & 7) : 0)
+  let n = 0
+  for (let i = 13 + colors(b[10]); (b[i] === 0x21 || b[i] === 0x2c) && n < 2; i++) {
+    if (b[i] === 0x2c) n++
+    i += b[i] === 0x2c ? 11 + colors(b[i + 9]) : 2
+    while (b[i]) i += b[i] + 1
+  }
+  return n > 1
+}
+
 export function isAnimated(b, type) {
   if (type === 'png') return [...chunks(b)].some((c) => c.type === 'acTL')
   if (type === 'webp') return [...riff(b)].some((c) => c.type === 'ANIM')
-  if (type === 'avif') return String.fromCharCode(...b.subarray(8, 12)) === 'avis'
-  if (type !== 'gif') return false
-  // a second picture comes with a second control block
-  let n = 0
-  for (let i = 13; i + 3 < b.length && n < 2; i++) if (b[i] === 0x21 && b[i + 1] === 0xf9 && b[i + 2] === 4) n++
-  return n > 1
+  if (type === 'avif') return brands(b).includes('avis')
+  return type === 'gif' && moves(b)
 }
 
 /** How much of a picture is see-through: `none`, `barely` for a few softened pixels, as at the corners of a screenshot, or `well`. */
@@ -43,20 +49,27 @@ const bitmapOf = (b, type) => createImageBitmap(new Blob([b], { type: MIME[type]
   throw new Error('The picture could not be read')
 })
 
-// every web view turns a JPG by its EXIF orientation, not all do so with a WebP or PNG, so a tiny one is tried
-const turning = new Map()
+// every web view turns a JPG by its EXIF orientation, not all do so with a WebP or PNG, so one of 2 by 1 pixels that lies on its side is tried
+const SIDEWAYS = {
+  png: 'iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAAAAADRSSBWAAAAGmVYSWZNTQAqAAAACAABARIAAwAAAAEABgAAAAAAANZnS2kAAAALSURBVHjaY2BgAAAAAwABKwlNhAAAAABJRU5ErkJggg==',
+  webp: 'UklGRk4AAABXRUJQVlA4WAoAAAAIAAAAAQAAAAAAVlA4TA4AAAAvAQAAAAcQEf0PRET/A0VYSUYaAAAATU0AKgAAAAgAAQESAAMAAAABAAYAAAAAAAA=',
+}
+const turning = {}
 export async function turnsItself(type) {
-  if (type !== 'webp' && type !== 'png') return true
-  if (!turning.has(type)) turning.set(type, (async () => {
-    const tiny = await ENCODERS[type === 'png' ? 'oxipng' : 'webp'](new ImageData(new Uint8ClampedArray(8).fill(255), 2, 1), { quality: 80 })
-    const sideways = withTags(null, [{ tag: 0x0112, type: 3, bytes: Uint8Array.of(6, 0) }])
-    const { width } = await bitmapOf(writeMetadata(tiny, type, { exif: sideways }, { width: 2, height: 1 }).bytes, type)
-    return width === 1
-  })())
-  return turning.get(type)
+  if (!(type in SIDEWAYS)) return true
+  return (turning[type] ??= (await bitmapOf(Uint8Array.from(atob(SIDEWAYS[type]), (c) => c.charCodeAt(0)), type)).width === 1)
 }
 /** What draws a picture of `w` by `h` upright, by its EXIF orientation. */
 export const TURNS = { 2: (w) => [-1, 0, 0, 1, w, 0], 3: (w, h) => [-1, 0, 0, -1, w, h], 4: (w, h) => [1, 0, 0, -1, 0, h], 5: () => [0, 1, 1, 0, 0, 0], 6: (w, h) => [0, 1, -1, 0, h, 0], 7: (w, h) => [0, -1, -1, 0, h, w], 8: (w) => [0, -1, 1, 0, 0, w] }
+
+/** What draws on a canvas of `w` by `h`. One too large for the web view stays empty and doesn't say so. */
+export function canvasOf(w, h) {
+  const ctx = new OffscreenCanvas(w, h).getContext('2d', { willReadFrequently: true })
+  ctx?.fillRect(0, 0, 1, 1)
+  if (!ctx?.getImageData(0, 0, 1, 1).data[3]) throw new Error('The picture is too large')
+  ctx.clearRect(0, 0, 1, 1)
+  return ctx
+}
 
 /** The pixels of a file, no longer than `side`, drawn with `turn` when the web view doesn't turn them. */
 export async function pixels(b, type, side, turn) {
@@ -68,10 +81,9 @@ export async function pixels(b, type, side, turn) {
     bitmap = small
   }
   const { width: w, height: h } = bitmap
-  const canvas = turn >= 5 ? new OffscreenCanvas(h, w) : new OffscreenCanvas(w, h)
-  const ctx = canvas.getContext('2d', { willReadFrequently: true })
+  const ctx = turn >= 5 ? canvasOf(h, w) : canvasOf(w, h)
   if (turn) ctx.setTransform(...TURNS[turn](w, h))
   ctx.drawImage(bitmap, 0, 0)
   bitmap.close()
-  return { image: ctx.getImageData(0, 0, canvas.width, canvas.height), scaled: scale < 1 }
+  return { image: ctx.getImageData(0, 0, ctx.canvas.width, ctx.canvas.height), scaled: scale < 1 }
 }

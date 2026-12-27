@@ -3,7 +3,8 @@
 const SIZES = { 1: 1, 2: 1, 3: 2, 4: 4, 5: 8, 6: 1, 7: 1, 8: 2, 9: 4, 10: 8, 11: 4, 12: 8 }
 const EXIF_IFD = 0x8769
 const ORIENTATION = 0x0112
-const EMPTY = Uint8Array.of(0x49, 0x49, 0x2a, 0, 8, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+// big-endian, as the tools that write prompts read the comment that way whatever the block says
+const EMPTY = Uint8Array.of(0x4d, 0x4d, 0, 0x2a, 0, 0, 0, 8, 0, 0, 0, 0, 0, 0)
 
 /** `block` as numbers read in its byte order, null when it is no EXIF block. */
 function open(block) {
@@ -19,12 +20,14 @@ function directory({ v, le, len }, at) {
   const entries = []
   if (at < 8 || at + 2 > len) return { entries, next: 0 }
   const n = v.getUint16(at, le)
-  if (at + 2 + n * 12 + 4 > len) return { entries, next: 0 }
+  const end = at + 2 + n * 12
+  if (end > len) return { entries, next: 0 }
   for (let i = 0; i < n; i++) {
     const e = at + 2 + i * 12
     entries.push({ tag: v.getUint16(e, le), type: v.getUint16(e + 2, le), count: v.getUint32(e + 4, le), at: e })
   }
-  return { entries, next: v.getUint32(at + 2 + n * 12, le) }
+  // some programs leave out where the next one is
+  return { entries, next: end + 4 > len ? 0 : v.getUint32(end, le) }
 }
 
 export const orientationOf = (block) => {
@@ -33,16 +36,18 @@ export const orientationOf = (block) => {
   return e ? t.v.getUint16(e.at + 8, t.le) : 1
 }
 
-/** `block` with the picture marked as upright, and without the small preview, which would still show the old one. */
-export function upright(block) {
+/** `block` with the picture marked as upright and `width` by `height`, and without the small preview, which would still show the old one. */
+export function upright(block, width, height) {
   const t = open(block)
   if (!t) return block
   const out = block.slice()
   const v = new DataView(out.buffer)
   const first = v.getUint32(4, t.le)
   const { entries, next } = directory(t, first)
-  const e = entries.find((x) => x.tag === ORIENTATION)
-  if (e) v.setUint16(e.at + 8, 1, t.le)
+  const link = entries.find((x) => x.tag === EXIF_IFD)
+  const inner = link ? directory(t, v.getUint32(link.at + 8, t.le)).entries : []
+  const now = { [ORIENTATION]: 1, 0x0100: width, 0x0101: height, 0xa002: width, 0xa003: height }
+  for (const e of [...entries, ...inner]) if (e.tag in now) v[e.type === 3 ? 'setUint16' : 'setUint32'](e.at + 8, now[e.tag], t.le)
   if (!next) return out
   v.setUint32(first + 2 + entries.length * 12, 0, t.le)
   const thumb = directory(t, next).entries

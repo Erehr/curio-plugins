@@ -35,6 +35,8 @@ export class Compare {
       return { pane, back, img }
     })
     Object.assign(this, { before, after })
+    // on another device the page has no origin, and may only look into pictures asked for like this
+    before.img.crossOrigin = 'anonymous'
     this.canvas = make('canvas', '', after.pane)
     this.bar = make('div', 'bar', this.stage)
     make('span', '', this.bar).innerHTML = ARROWS
@@ -130,7 +132,7 @@ export class Compare {
   /** Shows the original at `url`, and nothing beside it until `showAfter`. */
   async showBefore(url) {
     const mine = ++this.shown
-    const next = new Image()
+    const next = Object.assign(new Image(), { crossOrigin: 'anonymous' })
     next.src = url
     await next.decode().catch(() => {})
     if (mine !== this.shown) return

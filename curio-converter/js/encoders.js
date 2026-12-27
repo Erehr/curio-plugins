@@ -57,7 +57,7 @@ export const ENCODERS = {
     return optimizePng(png)
   },
   webp: async ({ data, width, height }, { quality }) => own((await webp()).encode(data, width, height, { ...WEBP, quality })),
-  webpLossless: async ({ data, width, height }) => own((await webp()).encode(data, width, height, { ...WEBP, lossless: 1 })),
-  avif: async ({ data, width, height }, { quality }) => own((await avif()).encode(new Uint8Array(data.buffer), width, height, { ...AVIF, quality })),
-  avifLossless: async ({ data, width, height }) => own((await avif()).encode(new Uint8Array(data.buffer), width, height, { ...AVIF, quality: 100, subsample: 3, lossless: true })),
+  webpLossless: async ({ data, width, height }) => own((await webp()).encode(data, width, height, { ...WEBP, lossless: 1, exact: 1 })),
+  avif: async ({ data, width, height }, { quality }) => own((await avif()).encode(data, width, height, { ...AVIF, quality })),
+  avifLossless: async ({ data, width, height }) => own((await avif()).encode(data, width, height, { ...AVIF, quality: 100, subsample: 3, lossless: true })),
 }

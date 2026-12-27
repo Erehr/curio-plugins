@@ -1,12 +1,11 @@
 // One picture from its file to the file it becomes. Runs in a worker, or in the page where a worker can't start.
 import { ENCODERS, optimizePng } from './encoders.js'
 import { CannotRepack, repackJpeg } from './jpeg.js'
-import { barePng, readMetadata, typeOf, writeMetadata } from './metadata.js'
+import { bare, readMetadata, typeOf, writeMetadata } from './metadata.js'
 import { isAnimated, LONGEST_SIDE, MIME, onWhite, pixels, seeThrough, TURNS, turnsItself } from './picture.js'
-import { withTags } from './tiff.js'
 
 const LOSSLESS = { png: 'oxipng', webp: 'webpLossless', avif: 'avifLossless' }
-/** A file of the same type has to be at least this much smaller. */
+/** A file of the same type has to be at least this much smaller, unless it has metadata to leave out. */
 const WORTH_IT = 0.97
 
 /** The colors of see-through pixels as the file has them, which a canvas rounds. Nothing where the graphics card can't take the picture. */
@@ -26,25 +25,18 @@ async function exactPixels(b, type, { width, height }) {
   return failed ? null : new ImageData(new Uint8ClampedArray(data.buffer), width, height)
 }
 
-/** What a JPG keeps without its metadata: how its colors are meant. */
-const COLOR_SEGMENTS = { 0xe0: 'JFIF', 0xe2: 'ICC_PROFILE', 0xee: 'Adobe' }
-const isColor = (marker, data) => marker in COLOR_SEGMENTS && String.fromCharCode(...data.subarray(0, COLOR_SEGMENTS[marker].length)) === COLOR_SEGMENTS[marker]
-
 /** The same picture in a smaller file of its own type, with its pixels, color profile and bits as they are. */
 async function smaller(bytes, type, keep) {
   const { orientation } = await readMetadata(bytes, type)
+  const from = keep ? bytes : await bare(bytes, type)
   let size
   let out
   if (type === 'png') {
     const head = new DataView(bytes.buffer, bytes.byteOffset)
     size = { width: head.getUint32(16), height: head.getUint32(20) }
-    out = await optimizePng(keep ? bytes : barePng(bytes))
-  } else {
-    ({ bytes: out, ...size } = repackJpeg(bytes, keep ? {} : { keeps: isColor, all: false }))
-  }
-  // how the picture is turned isn't metadata to leave out
-  if (!keep && orientation in TURNS) out = writeMetadata(out, type, { exif: withTags(null, [{ tag: 0x0112, type: 3, bytes: Uint8Array.of(orientation, 0) }]) }, size).bytes
-  if (out.length > bytes.length * WORTH_IT) return { skipped: 'small' }
+    out = await optimizePng(from)
+  } else ({ bytes: out, ...size } = repackJpeg(from))
+  if (from.length >= bytes.length && out.length > bytes.length * WORTH_IT) return { skipped: 'small' }
   return { bytes: out, type, ...(orientation >= 5 ? { width: size.height, height: size.width } : size), left: [] }
 }
 
@@ -68,7 +60,7 @@ export async function convert(bytes, options) {
     try {
       return await smaller(bytes, type, options.metadata)
     } catch (e) {
-      if (e instanceof CannotRepack) return { skipped: 'damaged' }
+      if (e instanceof CannotRepack || e instanceof RangeError) return { skipped: 'damaged' }
       throw e
     }
   }
@@ -90,7 +82,12 @@ export async function convert(bytes, options) {
   if (lossless && clear !== 'none' && !turn) image = (await exactPixels(bytes, from, image).catch(() => null)) ?? image
   let out = await ENCODERS[lossless ? LOSSLESS[type] : settings.encoder ?? type](image, settings)
   let left = []
-  if (options.metadata) ({ bytes: out, left } = writeMetadata(out, type, meta, { width, height, alpha: clear !== 'none', turned: true }))
-  if (same && !scaled && out.length > bytes.length * WORTH_IT) return { skipped: 'small' }
+  if (options.metadata) ({ bytes: out, left } = writeMetadata(out, type, meta, { width, height, turned: true }))
+  if (same && !scaled && out.length > bytes.length * WORTH_IT) {
+    const less = options.metadata ? bytes : await bare(bytes, type)
+    // an AVIF loses its metadata only by being coded again
+    if (less ? less.length >= bytes.length : !meta.exif && !meta.xmp) return { skipped: 'small' }
+    if (less) return { bytes: less, type, width, height, left: [] }
+  }
   return { bytes: out, type, width, height, left, turned: !!turn }
 }

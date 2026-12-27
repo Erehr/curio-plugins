@@ -20,7 +20,7 @@ const READABLE = [...Object.values(ENDINGS).flat(), 'gif', 'bmp']
 const SKIPPED = { type: 'Not supported', format: 'Choose another format', animated: 'Animated, not supported', small: 'Already small', seeThrough: 'Transparent, left as it is', large: 'Too large for this format', damaged: 'Damaged or of a rare kind' }
 
 const options = structuredClone(DEFAULTS)
-/** `{ id, name, ext, size, width, height, thumb, state, out, why }`: `state` is `waiting`, `working`, `done`, `skipped` or `failed`. */
+/** `{ id, name, ext, size, width, height, state, out, why }`: `state` is `waiting`, `working`, `done`, `skipped` or `failed`. */
 let items = []
 let current = null
 let stopping = null
@@ -62,7 +62,7 @@ function line(it) {
   if (it.state === 'failed') return ['err', it.why]
   if (it.state === 'skipped') return ['', it.why]
   if (it.state === 'working') return ['', 'Converting']
-  if (it.state === 'done') return ['', `${fmtSize(it.size)} → ${fmtSize(it.out.size)} `, change(it.size, it.out.size)]
+  if (it.state === 'done') return ['', `${fmtSize(it.out.from)} → ${fmtSize(it.out.size)} `, change(it.out.from, it.out.size)]
   return ['', `${nameOf(it.ext)}, ${it.width ? `${it.width} × ${it.height}, ` : ''}${fmtSize(it.size)}`]
 }
 
@@ -70,7 +70,10 @@ const pictures = new IntersectionObserver((entries) => {
   for (const e of entries) {
     if (!e.isIntersecting) continue
     pictures.unobserve(e.target)
-    curio.item.thumbnail({ id: e.target.dataset.id }).then((b) => (e.target.src = URL.createObjectURL(b))).catch(() => {})
+    curio.item.thumbnail({ id: e.target.dataset.id }).then((b) => {
+      e.target.onload = () => URL.revokeObjectURL(e.target.src)
+      e.target.src = URL.createObjectURL(b)
+    }).catch(() => {})
   }
 }, { root: $('list'), rootMargin: '300px' })
 
@@ -80,7 +83,6 @@ function rowOf(it) {
   row.setAttribute('role', 'option')
   row.innerHTML = '<img class="pic" alt=""><div class="text"><span class="ellipsis name"></span><span class="ellipsis sub"></span></div><button type="button" class="icon-btn" aria-label="Remove from list" title="Remove from list"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg></button>'
   row.querySelector('.pic').dataset.id = it.id
-  row.querySelector('.name').textContent = row.querySelector('.name').title = it.name
   row.addEventListener('click', () => select(it))
   row.querySelector('button').addEventListener('click', (e) => {
     e.stopPropagation()
@@ -103,11 +105,13 @@ function renderRow(it) {
   if (!it.row) $('list').append((it.row = rowOf(it)))
   it.row.classList.toggle('selected', it === current)
   it.row.setAttribute('aria-selected', it === current)
+  const name = it.row.querySelector('.name')
+  name.textContent = name.title = it.name
   const [cls, text, saved] = line(it)
   const sub = it.row.querySelector('.sub')
   sub.className = `ellipsis sub ${cls}`
   sub.textContent = sub.title = text
-  if (saved) sub.append(Object.assign(document.createElement('span'), { className: it.out.size < it.size ? 'saved' : '', textContent: saved }))
+  if (saved) sub.append(Object.assign(document.createElement('span'), { className: it.out.size < it.out.from ? 'saved' : '', textContent: saved }))
 }
 
 function render() {
@@ -119,34 +123,40 @@ function render() {
   const all = (list, of) => list.reduce((n, it) => n + of(it), 0)
   const parts = []
   if (waiting.length) parts.push(`${count(waiting.length, 'picture', 'pictures')}, ${fmtSize(all(waiting, (it) => it.size))}`)
-  if (done.length) parts.push(`${count(done.length, 'converted', 'converted')}: ${fmtSize(all(done, (it) => it.size))} → ${fmtSize(all(done, (it) => it.out.size))}, ${change(all(done, (it) => it.size), all(done, (it) => it.out.size))}`)
+  if (done.length) parts.push(`${count(done.length, 'converted', 'converted')}: ${fmtSize(all(done, (it) => it.out.from))} → ${fmtSize(all(done, (it) => it.out.size))}, ${change(all(done, (it) => it.out.from), all(done, (it) => it.out.size))}`)
   $('summary').textContent = parts.join('. ')
   $('clear').disabled = !items.length || !!stopping
   $('convert').disabled = !waiting.length || !!stopping
+  // what is being converted is saved as it was asked for
+  document.querySelector('.tool-page-side').inert = !!stopping
   renderOptions()
 }
 
 // ---------------------------------------------------------------- comparison
 
 async function select(it) {
+  previewing?.abort()
+  if (shown) URL.revokeObjectURL(shown.url)
+  shown = null
   current = it || null
   items.forEach(renderRow)
   if (!it) return
   it.row?.scrollIntoView({ block: 'nearest' })
-  shown = null
   sides.querySelector('.old').textContent = `${nameOf(it.ext)}, ${fmtSize(it.size)}`
   sides.querySelector('.new').textContent = ''
   compare.say('')
-  if (!READABLE.includes(it.ext)) {
-    const { url } = await curio.item.previewUrl({ id: it.id, size: 2048 })
-    if (it === current) compare.showBefore(url)
-    return
+  const readable = READABLE.includes(it.ext)
+  try {
+    const { url } = await (readable ? curio.item.fileUrl({ id: it.id }) : curio.item.previewUrl({ id: it.id, size: 2048 }))
+    if (it !== current) return
+    if (readable) it.url = url
+    await compare.showBefore(url)
+    if (it === current && readable) preview()
+  } catch (e) {
+    if (it !== current) return
+    compare.showBefore('')
+    compare.say(e.message)
   }
-  const { url } = await curio.item.fileUrl({ id: it.id })
-  if (it !== current) return
-  it.url = url
-  await compare.showBefore(url)
-  if (it === current) preview()
 }
 
 let previewing = null
@@ -158,7 +168,7 @@ async function preview() {
   const using = optionsNow()
   const slow = setTimeout(() => compare.say('Converting'), 300)
   try {
-    const out = await run({ url: it.url, options: using, weight: megapixels(it), first: true, signal: mine.signal })
+    const out = await run({ open: () => it.url, options: using, weight: megapixels(it), first: true, signal: mine.signal })
     if (mine.signal.aborted || it !== current) return
     if (shown) URL.revokeObjectURL(shown.url)
     shown = null
@@ -170,7 +180,9 @@ async function preview() {
     const blob = new Blob([out.bytes], { type: MIME[out.type] })
     shown = { id: it.id, key: JSON.stringify(using), out, url: URL.createObjectURL(blob) }
     // Curio's own preview is upright
-    if (out.turned) await compare.showBefore((await curio.item.previewUrl({ id: it.id, size: 4096 })).url)
+    const upright = out.turned && (await curio.item.previewUrl({ id: it.id, size: 4096 })).url
+    if (mine.signal.aborted) return
+    if (upright && compare.before.img.src !== upright) await compare.showBefore(upright)
     if (mine.signal.aborted) return
     await compare.showAfter(shown.url)
     if (mine.signal.aborted) return
@@ -189,19 +201,26 @@ async function save(it, out) {
   const ending = ENDINGS[out.type].includes(it.ext) ? it.ext : out.type
   const name = `${it.name.toLowerCase().endsWith(`.${it.ext}`) ? it.name.slice(0, -it.ext.length - 1) : it.name}.${ending}`
   const { url } = await curio.item.writeUrl({ id: it.id, mode: options.save, name })
-  const reply = await fetch(url, { method: 'PUT', body: new Blob([out.bytes]) }).then((r) => r.json())
-  if (reply.error) throw new Error(reply.error.message)
+  const res = await fetch(url, { method: 'PUT', body: new Blob([out.bytes]) })
+  const reply = await res.json().catch(() => null)
+  if (!res.ok || reply?.error) throw new Error(reply?.error?.message ?? 'The file could not be saved')
+  const size = out.bytes.length
+  Object.assign(it, { state: 'done', out: { from: it.size, size } })
+  if (options.save === 'replace') Object.assign(it, { replaced: true, url: null, name, ext: ending, size, width: out.width, height: out.height })
 }
 
 async function convertAll() {
   const list = items.filter((it) => it.state === 'waiting')
+  const { signal } = (stopping = new AbortController())
+  render()
   if (options.save === 'replace') {
-    const { ok } = await curio.ui.confirm({ title: `Replace ${count(list.length, 'picture', 'pictures')}?`, body: 'The original files go to the Recycle Bin.', okLabel: 'Replace' })
-    if (!ok) return
+    const { ok } = await curio.ui.confirm({ title: `Replace ${count(list.length, 'picture', 'pictures')}?`, body: 'The original files go to the Recycle Bin.', okLabel: 'Replace' }).catch(() => ({}))
+    if (!ok) {
+      stopping = null
+      return render()
+    }
   }
   previewing?.abort()
-  stopping = new AbortController()
-  const { signal } = stopping
   const using = optionsNow()
   const key = JSON.stringify(using)
   let ended = 0
@@ -211,24 +230,25 @@ async function convertAll() {
   }
   progress()
   $('working').hidden = false
-  render()
   const left = new Set()
   await Promise.all(list.map(async (it) => {
+    const open = async () => {
+      if (!items.includes(it)) throw new Error('Removed')
+      it.state = 'working'
+      renderRow(it)
+      return (await curio.item.fileUrl({ id: it.id })).url
+    }
     try {
-      const { url } = await curio.item.fileUrl({ id: it.id })
-      if (signal.aborted) return
-      const out = shown?.id === it.id && shown.key === key ? shown.out : await run({ url, options: using, weight: megapixels(it), signal })
-      if (signal.aborted) return
+      const out = shown?.id === it.id && shown.key === key ? shown.out : await run({ open, options: using, weight: megapixels(it), signal })
       if (out.skipped) Object.assign(it, { state: 'skipped', why: SKIPPED[out.skipped] })
       else {
         it.state = 'working'
         renderRow(it)
         await save(it, out)
         out.left.forEach((x) => left.add(x))
-        Object.assign(it, { state: 'done', replaced: options.save === 'replace', out: { size: out.bytes.length, type: out.type } })
       }
     } catch (e) {
-      if (signal.aborted && e.name === 'AbortError') return
+      if (signal.aborted && e.name === 'AbortError') return (it.state = 'waiting')
       Object.assign(it, { state: 'failed', why: e.message })
     }
     ended++
@@ -285,24 +305,14 @@ function renderOptions() {
 
 let timer = null
 /** With other options every picture can be converted again, a replaced one from the file it has now. */
-async function requeue() {
-  const again = items.filter((it) => READABLE.includes(it.ext) && it.state !== 'waiting')
-  const replaced = again.filter((it) => it.replaced)
-  for (const it of again) it.state = 'waiting'
-  if (!replaced.length) return
-  const rows = new Map((await curio.item.getMany({ ids: replaced.map((it) => it.id) })).map((r) => [r.id, r]))
-  for (const it of replaced) {
-    const r = rows.get(it.id)
-    Object.assign(it, { replaced: false, name: r.fileName, ext: r.ext, size: r.size, width: r.width, height: r.height })
-    const name = it.row.querySelector('.name')
-    name.textContent = name.title = it.name
-  }
-  render()
-  if (replaced.includes(current)) await select(current)
+function requeue() {
+  const again = current?.replaced
+  for (const it of items) if (READABLE.includes(it.ext)) Object.assign(it, { state: 'waiting', replaced: false })
+  if (again) select(current)
 }
 
 function changed(slow) {
-  if (!stopping) requeue().catch(() => {})
+  requeue()
   render()
   clearTimeout(timer)
   timer = setTimeout(() => {
