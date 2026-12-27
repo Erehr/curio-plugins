@@ -11,7 +11,7 @@
   "downloaders": [
     {
       "id": "civitai",
-      "title": "CivitAI",
+      "title": "Civitai",
       "icon": "sparkles",
       "patterns": [
         "https://civitai.com/images/*",

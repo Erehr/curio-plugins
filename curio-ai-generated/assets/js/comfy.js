@@ -1,6 +1,7 @@
 // Generation details from ComfyUI's executed (API) graph: which sampler made the image, what its prompts evaluated to, and what fed it. Capture rules follow ComfyUI_SaveImageWithMetaDataUniversal, and EreNodes prompt chains evaluate as they executed.
 
-const LORA_TAG = /<lora:([^:>]+)(?::(-?[0-9.]+))?(?::(-?[0-9.]+))?>/g
+// extensions add options behind the strengths: `<lora:name:0.7:lbw=OUTALL>`
+const LORA_TAG = /<lora:([^:>]+)(?::([+-]?[0-9.]+))?(?::([+-]?[0-9.]+))?(?::[^>]*)?>/gi
 const LINE_START_COMMA = /^[ \t]*,[ \t]*/gm
 const DOUBLE_COMMA = /[ \t]*,[ \t]*,/g
 const END_COMMA = /[ \t]*,[ \t]*$/g
@@ -17,7 +18,7 @@ export const displayName = (name) => String(name).split(/[/\\]/).pop().replace(M
 
 const modelKey = (name) => displayName(name).toLowerCase()
 
-const isNone = (v) => v == null || v === '' || v === 'None' || v === 'none'
+const isNone = (v) => v == null || v === '' || v === 'None' || v === 'none' || v === 'Baked VAE'
 
 function toNumber(v, fallback) {
   if (typeof v === 'number') return v
@@ -52,13 +53,13 @@ function joinParts(parts, separator) {
 const combinePrompt = (text, prefix, separator) => joinParts([prefix, text], separator)
 
 function collapseSeparators(text) {
-  let t = text
+  let t = text.replace(SPACES, ' ')
   for (;;) {
     const next = t.replace(DOUBLE_COMMA, ',')
     if (next === t) break
     t = next
   }
-  t = t.replace(LINE_START_COMMA, '').replace(END_COMMA, '').replace(SPACES, ' ')
+  t = t.replace(LINE_START_COMMA, '').replace(END_COMMA, '')
   return t.trim().replace(/^,+|,+$/g, '').trim()
 }
 
@@ -142,7 +143,7 @@ function rule(t) {
   if (any(t, 'Lora Loader (LoraManager)', 'LoRA Text Loader (LoraManager)', 'Lora Stacker (LoraManager)', 'WanVideo Lora Select (LoraManager)', 'WanVideo Lora Select From Text (LoraManager)')) return lorasRule('manager')
   if (t === 'Lora Loader Stack (rgthree)') return lorasRule('numbered')
   if (t === 'Power Prompt (rgthree)') return { loras: { syntax: ['prompt', 'text'] }, ...textRule(KS(['prompt', 'positive_prompt']), KS(['prompt', 'negative_prompt'])) }
-  if (t === 'SDXL Power Prompt - Positive (rgthree)') return lorasRule({ syntax: ['prompt_g', 'prompt_l'] })
+  if (t === 'SDXL Power Prompt - Positive (rgthree)') return { loras: { each: ['prompt_g', 'prompt_l'] }, ...textRule(KS(['prompt_g', 'prompt_l']), KS(['prompt_g', 'prompt_l'])) }
   if (t === 'Power Prompt - Simple (rgthree)') return textRule(KS(['prompt', 'positive_prompt']), KS(['prompt', 'negative_prompt']))
   if (t === 'SDXL Power Prompt - Simple / Negative (rgthree)') return textRule(KS(['prompt_g', 'positive_prompt']), KS(['prompt_g', 'negative_prompt']))
   if (t === 'WanVideoModelLoader') return { model: KS(['model', 'model_b', 'model2']) }
@@ -207,10 +208,8 @@ class Graph {
     for (const [id, n] of Object.entries(prompt)) {
       if (isObject(n) && typeof n.class_type === 'string') this.nodes.set(id, { kind: n.class_type, inputs: isObject(n.inputs) ? n.inputs : {} })
     }
-    this.ids = [...this.nodes.keys()].sort((a, b) => {
-      const [x, y] = [Number(a), Number(b)]
-      return a.trim() !== '' && b.trim() !== '' && !Number.isNaN(x) && !Number.isNaN(y) ? x - y : a < b ? -1 : a > b ? 1 : 0
-    })
+    // nodes inside a subgraph are called "12:3"
+    this.ids = [...this.nodes.keys()].sort(new Intl.Collator('en', { numeric: true }).compare)
     this.memo = new Map()
     this.busy = new Set()
     // while set, Prompt Lora Loaders keep their `<lora:>` tags: the prompt as written rather than as encoded
@@ -282,6 +281,7 @@ class Graph {
       const p = this.text(i.populated_text)
       return p || this.text(i.wildcard_text)
     }
+    if (t.startsWith('CR Text Input Switch')) return this.value(i[`text${this.value(i.Input)}`])
     for (const key of VALUE_KEYS) {
       if (!has(i, key)) continue
       const v = i[key]
@@ -356,6 +356,7 @@ class Graph {
       return one(val(name), val(strength), clip ? val(clip) : undefined, !!clip)
     }
     if (how.syntax) return syntax(how.syntax)
+    if (how.each) return how.each.flatMap((k) => syntax([k]))
     if (how === 'rgthree') {
       return Object.entries(i)
         .filter(([k, v]) => k.toLowerCase().startsWith('lora_') && isObject(v) && v.on !== false)

@@ -1,5 +1,7 @@
 // Civitai URL parsing, image generation metadata mapping into curio.ai-generated fields, model file selection and ComfyUI-Lora-Manager metadata generation.
 
+import { loraTags } from './comfy.js'
+
 const TYPES = {
   lora: 'LoRA',
   locon: 'LoCon',
@@ -29,21 +31,10 @@ const intVal = (v) => {
 
 const unescapeHtml = (s) => s.replaceAll('&nbsp;', ' ').replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&quot;', '"').replaceAll('&#39;', "'").replaceAll('&apos;', "'").replaceAll('&amp;', '&')
 
-export function plainText(html) {
-  if (typeof html !== 'string' || !html.trim()) return null
-  let out = ''
-  let inTag = false
-  for (const c of unescapeHtml(html)) {
-    if (c === '<') {
-      inTag = true
-      out += ' '
-    } else if (c === '>' && inTag) inTag = false
-    else if (!inTag) out += c
-  }
-  const clean = unescapeHtml(out).split(/\s+/).filter(Boolean).join(' ')
-  return clean || null
-}
+/** Text of an HTML description: tags dropped, entities decoded, whitespace folded. */
+export const plainText = (html) => (typeof html === 'string' ? text(unescapeHtml(html.replace(/<[^<>]*>/g, ' ')).replace(/\s+/g, ' ')) : null)
 
+/** Civitai's and LoRA Manager's names of a type, as people write them. */
 export function typeName(t) {
   const s = text(t)
   return s ? TYPES[s.toLowerCase()] || s : null
@@ -54,7 +45,8 @@ export function parseCivitaiUrl(raw) {
   try {
     const u = new URL(raw)
     const host = u.hostname.toLowerCase()
-    const origin = u.origin
+    // an API key and cookies go along, so never over http
+    const origin = `https://${u.host}`
     const mImg = u.pathname.match(/^\/images\/(\d+)/i)
     if (mImg) return { kind: 'image', origin, host, id: Number(mImg[1]) }
     const mPost = u.pathname.match(/^\/posts\/(\d+)/i)
@@ -103,19 +95,6 @@ export function mediaExtFromUrl(url, fallback = '.png') {
     /* ignore */
   }
   return fallback
-}
-
-function parsePromptLoras(prompt) {
-  const out = []
-  if (typeof prompt !== 'string') return out
-  const re = /<lora:([^:>]+):([+-]?\d*\.?\d+)/gi
-  let m
-  while ((m = re.exec(prompt))) {
-    const name = m[1].trim()
-    const w = Number(m[2])
-    if (name && Number.isFinite(w)) out.push({ name, strength: w })
-  }
-  return out
 }
 
 const KINDS = { checkpoint: 'model', model: 'model', diffusionmodel: 'model', unet: 'model', vae: 'vae', lora: 'lora', locon: 'lora', dora: 'lora', lycoris: 'lora' }
@@ -209,7 +188,7 @@ export function mapImageFields(item, names = new Map()) {
     loras.push({ name, strength })
   }
   for (const r of named('lora')) addLora(r.model, finite(r.strength ?? r.weight) ?? 1)
-  if (!used.lora.length && prompt) for (const l of parsePromptLoras(prompt)) addLora(l.name, l.strength)
+  if (!used.lora.length && prompt) for (const [name, strength] of loraTags(prompt)) addLora(name, strength)
 
   if (modelName) fields.model = modelName
   if (modelHash) fields.model_hash = modelHash
@@ -297,7 +276,8 @@ export function selectModelFile(files, cfg = {}) {
     const fmt = String(f.metadata?.format || '').toLowerCase()
     const fp = String(f.metadata?.fp || '').toLowerCase()
     const name = String(f.name || '').toLowerCase()
-    if (type === 'model' || type === 'pruned model') s += 40
+    // no preference makes a VAE or config stand in for the model
+    if (type === 'model' || type === 'pruned model') s += 100
     if (f.primary) s += 20
     if (preferFormat === 'safetensor') {
       if (fmt === 'safetensor' || name.endsWith('.safetensors') || name.endsWith('.sft')) s += 30
@@ -334,6 +314,7 @@ export function buildModelPackage(model, version, file, origin) {
   const title = model?.name ? (versionName && versionName !== model.name ? `${model.name} (${versionName})` : model.name) : versionName || stem
 
   const fields = {}
+  if (text(model?.name)) fields.model_name = text(model.name)
   if (mType) fields.model_type = mType
   if (baseModel) fields.base_model = baseModel
   if (versionName) fields.model_version = versionName

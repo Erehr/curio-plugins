@@ -3,6 +3,9 @@
     "name": "AI generation",
     "description": "Shows prompts and settings for AI-generated pictures, plus metadata, previews and Civitai downloads for images and models.",
     "fields": {
+      "artist": {
+        "label": "Artist"
+      },
       "prompt": {
         "label": "Prompt",
         "description": "Positive prompt"
@@ -53,6 +56,10 @@
       "software": {
         "label": "Generation software"
       },
+      "model_name": {
+        "label": "Model name",
+        "description": "Civitai model name"
+      },
       "model_type": {
         "label": "Model type",
         "description": "Checkpoint, LoRA and the like"
@@ -94,7 +101,7 @@
     },
     "downloaders": {
       "civitai": {
-        "title": "CivitAI",
+        "title": "Civitai",
         "options": {
           "apiKey": {
             "label": "API key",

@@ -203,7 +203,9 @@ async function downloadModel(data, parsed, cfg) {
   } else {
     model = await apiJson(`${parsed.origin}/api/v1/models/${parsed.modelId}`, data, cfg)
     const versions = Array.isArray(model?.modelVersions) ? model.modelVersions : []
-    version = parsed.versionId ? versions.find((v) => Number(v.id) === parsed.versionId) || versions[0] : versions[0]
+    version = parsed.versionId ? versions.find((v) => Number(v.id) === parsed.versionId) : versions[0]
+    // a version the model no longer lists is asked for by itself, never replaced by another
+    if (parsed.versionId && !version) version = await apiJson(`${parsed.origin}/api/v1/model-versions/${parsed.versionId}`, data, cfg)
   }
   if (!version) throw new Error('Civitai model version not found')
 
@@ -233,7 +235,8 @@ async function downloadModel(data, parsed, cfg) {
 
   await curio.download.fetch({
     id,
-    url: file.downloadUrl,
+    // Civitai names its .com address on every domain, where cookies of civitai.red don't go along
+    url: file.downloadUrl.replace('https://civitai.com', parsed.origin),
     filename: pkg.fileName,
     headers: authHeaders(cfg),
     useCookies,

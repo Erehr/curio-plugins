@@ -15,16 +15,22 @@ export function parseJson(text) {
   return JSON.parse(String(text).replace(SEED, '$1"$2"'), (k, v, context) => (typeof v === 'number' && !Number.isSafeInteger(v) && Number.isInteger(v) && /^-?\d+$/.test(context?.source ?? '') ? context.source : v))
 }
 
+// Python writes numbers JSON doesn't have, as ComfyUI does for a node that always runs again: "is_changed": [NaN]
+const NOT_JSON = /"[^"\\]*(?:\\.[^"\\]*)*"?|-?\b(?:NaN|Infinity)\b/g
+
 function tryParseJson(text) {
   const s = String(text).trim()
   if (!s) return null
   const c = s[0]
   if (c !== '{' && c !== '[' && c !== '"' && c !== '-' && (c < '0' || c > '9') && s !== 'true' && s !== 'false' && s !== 'null') return null
-  try {
-    return { value: parseJson(s) }
-  } catch {
-    return null
+  const read = (json) => {
+    try {
+      return { value: parseJson(json) }
+    } catch {
+      return null
+    }
   }
+  return read(s) ?? read(s.replace(NOT_JSON, (m) => (m[0] === '"' ? m : 'null')))
 }
 
 /** An API-format graph: node ids mapping to `{class_type, inputs}`; null for anything else. */
@@ -71,7 +77,8 @@ export function fromTextChunks(chunks, parsed = null) {
     const comment = parsedOf('Comment')
     if (comment) out.push(...parseNovelai(comment.value, chunks.Software))
   }
-  if ('Software' in chunks) out.push(['software', chunks.Software])
+  // image editors name themselves here too
+  if (out.length && chunks.Software) out.push(['software', chunks.Software])
   return out
 }
 
@@ -89,9 +96,10 @@ export function fromExif(tags) {
     if (NOT_ASCII.has(tag)) continue
     const at = text.indexOf(':')
     if (at < 0) continue
-    const key = text.slice(0, at)
+    // WAS Node Suite writes "Prompt:" and "Workflow:"
+    const key = text.slice(0, at).toLowerCase()
     const body = text.slice(at + 1).trimStart()
-    if (key && /^[A-Za-z0-9_]+$/.test(key) && (body.startsWith('{') || body.startsWith('['))) {
+    if (key && /^[a-z0-9_]+$/.test(key) && (body.startsWith('{') || body.startsWith('['))) {
       const res = tryParseJson(body)
       if (res) {
         chunks[key] = body
@@ -172,16 +180,15 @@ function parseSettings(line) {
         }
         j++
       }
-      value = text(i, j + 1)
-      i = j + 1
-    } else {
-      let end = n
-      for (let j = i; j < n; j++) {
-        if (c[j] === ',') {
-          end = j
-          break
-        }
+      // a name can begin with a bracket too: "Model: [SDXL] Dream"
+      if (j < n && (j + 1 === n || c[j + 1] === ',')) {
+        value = text(i, j + 1)
+        i = j + 1
       }
+    }
+    if (value === undefined) {
+      const comma = c.indexOf(',', i)
+      const end = comma < 0 ? n : comma
       value = text(i, end).trim()
       i = end
     }
@@ -196,19 +203,14 @@ const isSettingsLine = (line) => line.trimStart().startsWith('Steps: ') || (line
 export function parseA1111(text) {
   const out = []
   const lines = String(text).replaceAll('\r', '').split('\n')
-  let settingsAt = null
-  for (let i = lines.length - 1; i >= 0; i--) {
-    if (isSettingsLine(lines[i])) {
-      settingsAt = i
-      break
-    }
-    if (lines[i].trim()) break
-  }
-  const body = lines.slice(0, settingsAt ?? lines.length)
+  const last = lines.findLastIndex((l) => l.trim())
+  // the Dynamic Prompts extension once wrote its templates below the settings
+  const settingsAt = last >= 0 && isSettingsLine(lines[last]) ? last : lines.findLastIndex((l, i) => l.startsWith('Steps: ') && /^(Negative )?Template: /.test(lines[i + 1] ?? ''))
+  const body = lines.slice(0, settingsAt < 0 ? lines.length : settingsAt)
   const negAt = body.findIndex((l) => l.trimStart().slice(0, 16).toLowerCase() === 'negative prompt:')
   const prompt = body.slice(0, negAt < 0 ? body.length : negAt).join('\n').trim()
   const negative = negAt < 0 ? '' : body.slice(negAt).join('\n').trimStart().slice(16).trim()
-  const settings = settingsAt === null ? [] : parseSettings(lines.slice(settingsAt).join(' '))
+  const settings = settingsAt < 0 ? [] : parseSettings(lines[settingsAt])
   const map = new Map(settings.map(([k, v]) => [k.toLowerCase(), v]))
   const get = (keys) => {
     for (const k of keys) if (map.has(k)) return map.get(k) || null
@@ -231,7 +233,8 @@ export function parseA1111(text) {
     ['model', model && displayName(model)],
     ['model_hash', get(['model hash'])],
     ['vae', vae && displayName(vae)],
-    ['software', version && `Stable Diffusion WebUI ${version}`],
+    // A1111 and its forks give a tag like v1.10.1, other programs their name: "ComfyUI", "Fooocus v2.5.5"
+    ['software', version && (/^[A-Z]/.test(version) ? version : `Stable Diffusion WebUI ${version}`)],
   ]) {
     if (v !== null && v !== undefined) out.push([key, v])
   }
@@ -263,6 +266,9 @@ export function parseA1111(text) {
   return out
 }
 
+// graphs store floats like 1.4000000000000004
+const rounded = (v) => Math.round(v * 1e6) / 1e6
+
 /** ComfyUI's API-format prompt graph. */
 export function parseComfy(graph) {
   const out = []
@@ -273,16 +279,17 @@ export function parseComfy(graph) {
   for (const [key, v] of g.params) {
     let value
     if (key === 'seed') value = typeof v === 'string' ? v : JSON.stringify(v)
-    // graphs store floats like 1.4000000000000004
-    else if (typeof v === 'number') value = Math.round(v * 1e6) / 1e6
+    else if (typeof v === 'number') value = rounded(v)
     else if (typeof v === 'string') value = num(v) !== null && key !== 'sampler' && key !== 'scheduler' ? num(v) : v
     else continue
+    // the Efficient and Easy Use loaders count layers from the end: -2
+    if (key === 'clip_skip') value = Math.abs(value)
     // guidance and shift have no field of their own
     if (['seed', 'steps', 'cfg', 'sampler', 'scheduler', 'denoise', 'clip_skip'].includes(key)) out.push([key, value])
   }
   if (g.model) out.push(['model', displayName(g.model)])
   if (g.vae) out.push(['vae', displayName(g.vae)])
-  if (g.loras.length) out.push(['lora', g.loras.map(([n]) => displayName(n))], ['lora_strength', g.loras.map(([, s]) => s)])
+  if (g.loras.length) out.push(['lora', g.loras.map(([n]) => displayName(n))], ['lora_strength', g.loras.map(([, s]) => rounded(s))])
   if (out.length) out.push(['software', 'ComfyUI'])
   return out
 }
@@ -290,8 +297,8 @@ export function parseComfy(graph) {
 function parseNovelai(v, software) {
   const out = []
   if (!v || typeof v !== 'object') return out
-  if (typeof v.prompt === 'string') out.push(['prompt', v.prompt])
-  if (typeof v.uc === 'string') out.push(['negative_prompt', v.uc])
+  if (v.prompt && typeof v.prompt === 'string') out.push(['prompt', v.prompt])
+  if (v.uc && typeof v.uc === 'string') out.push(['negative_prompt', v.uc])
   if (typeof v.steps === 'number') out.push(['steps', v.steps])
   if (typeof v.scale === 'number') out.push(['cfg', v.scale])
   if (typeof v.seed === 'number' || (typeof v.seed === 'string' && /^-?\d+$/.test(v.seed))) out.push(['seed', String(v.seed)])

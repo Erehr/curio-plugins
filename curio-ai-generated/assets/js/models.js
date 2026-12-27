@@ -1,5 +1,7 @@
 // AI model files: what the files grouped into them say (LoRA Manager's `<name>.metadata.json`, Civitai's `<name>.civitai.info`, A1111's `<name>.json`: the name Civitai gives the model, its type, base model, version, creator, trigger words, page and description), and what a safetensors file's own header says where those are missing.
 
+import { plainText, typeName } from './civitai.js'
+
 // the files whose own header is read: `.ckpt` is a pickle, never opened, and `.gguf` keeps its metadata otherwise; those are read from their sidecars alone
 const HEADER_EXTS = ['safetensors', 'sft']
 // real headers are under a megabyte; a file claiming more isn't a model
@@ -36,28 +38,6 @@ async function header(url, size) {
 const text = (v) => (typeof v === 'string' && v.trim() ? v.trim() : null)
 const words = (v) => (Array.isArray(v) ? v.map(text).filter((w) => w) : [])
 const pointer = (o, p) => p.split('/').slice(1).reduce((x, k) => (x && typeof x === 'object' ? x[k] : undefined), o)
-
-const unescape = (s) => s.replaceAll('&nbsp;', ' ').replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&quot;', '"').replaceAll('&#39;', "'").replaceAll('&apos;', "'").replaceAll('&amp;', '&')
-
-/** Text of an HTML description: tags dropped, entities decoded, whitespace folded. */
-function plainText(html) {
-  let out = ''
-  let inTag = false
-  for (const c of unescape(html)) {
-    if (c === '<') {
-      inTag = true
-      out += ' '
-    } else if (c === '>' && inTag) inTag = false
-    else if (!inTag) out += c
-  }
-  return unescape(out).split(/\s+/).filter((w) => w).join(' ')
-}
-
-const plain = (v) => (v === null ? null : plainText(v) || null)
-
-const TYPES = { lora: 'LoRA', locon: 'LoCon', lycoris: 'LoCon', dora: 'DoRA', checkpoint: 'Checkpoint', textualinversion: 'Embedding', embedding: 'Embedding', vae: 'VAE', controlnet: 'ControlNet', upscaler: 'Upscaler' }
-/** Civitai's and LoRA Manager's names of a type, as people write them. */
-const typeName = (t) => TYPES[t.toLowerCase()] || t
 
 const BASES = [['sdxl', 'SDXL 1.0'], ['stable-diffusion-xl', 'SDXL 1.0'], ['stable-diffusion-v1', 'SD 1.5'], ['sd_v1', 'SD 1.5'], ['sd1', 'SD 1.5'], ['krea2', 'Krea 2'], ['krea-2', 'Krea 2'], ['anima', 'Anima'], ['illustrious', 'Illustrious'], ['pony', 'Pony'], ['flux', 'Flux.1']]
 /** What training tools write as the base model, as Civitai names it. */
@@ -104,7 +84,7 @@ export async function readModel(data) {
     put('creator', text(at('/creator/username')))
     putList('trigger_words', words(at('/trainedWords')))
     put('__source_url', civitaiUrl(at('/modelId'), at('/id')))
-    put('__annotation', text(s.notes) ?? plain(text(s.modelDescription)))
+    put('__annotation', text(s.notes) ?? plainText(s.modelDescription))
   }
   // Civitai's version object, as Stability Matrix and the Civitai Helper keep it
   const i = await json('.civitai.info')
@@ -117,7 +97,7 @@ export async function readModel(data) {
     put('creator', text(pointer(i, '/creator/username')) ?? text(pointer(i, '/model/creator/username')))
     putList('trigger_words', words(i.trainedWords))
     put('__source_url', civitaiUrl(i.modelId, i.id))
-    put('__annotation', plain(text(i.description)))
+    put('__annotation', plainText(i.description))
   }
   // A1111's own notes on a model
   const a = await json('.json')
@@ -125,7 +105,7 @@ export async function readModel(data) {
     const base = text(a['sd version'])
     put('base_model', base && base.toLowerCase() !== 'unknown' ? baseName(base) : null)
     putList('trigger_words', (text(a['activation text']) || '').split(',').map((w) => w.trim()).filter((w) => w))
-    put('__annotation', text(a.notes) ?? plain(text(a.description)))
+    put('__annotation', text(a.notes) ?? plainText(a.description))
   }
   if ((!('model_type' in out) || !('base_model' in out)) && HEADER_EXTS.includes(data.ext.toLowerCase())) {
     let head = {}
