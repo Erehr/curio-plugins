@@ -5,6 +5,8 @@ const text = new TextDecoder()
 /** The fields of a protobuf message in `b` between two places, as `[number, value]` or `[number, from, to]`. */
 function* fields(b, from, to) {
   let i = from
+  // a file still being copied ends too soon
+  to = Math.min(to, b.length)
   const number = () => {
     let n = 0
     let times = 1
@@ -31,7 +33,7 @@ function* fields(b, from, to) {
 }
 const all = (b, from, to, field) => [...fields(b, from, to)].filter((f) => f[0] === field)
 
-/** The inputs a model needs, as `{ name, type, dims }`: `type` is ONNX's number for it, a dimension its size, its name where it varies, or null. */
+/** The inputs a model needs, as `{ name, type, dims }`: `type` is ONNX's number for it, a dimension its size, its name where it varies, or null where nothing is known. */
 export function inputsOf(b) {
   const [graph] = all(b, 0, b.length, 7)
   if (!graph) throw new Error('This is not an ONNX file')
@@ -42,7 +44,8 @@ export function inputsOf(b) {
     const [shape] = tensor ? all(b, tensor[1], tensor[2], 2) : []
     const dims = shape ? all(b, shape[1], shape[2], 1).map(([, x, y]) => {
       const [dim] = fields(b, x, y)
-      return !dim ? null : dim[0] === 1 ? dim[1] : string(dim)
+      // some programs write -1 for a size that varies, which reads as a huge number here
+      return !dim ? null : dim[0] !== 1 ? string(dim) : dim[1] > 0 && dim[1] < 2 ** 31 ? dim[1] : null
     }) : []
     return { name: string(all(b, from, to, 1)[0]), type: type?.[1], dims }
   })

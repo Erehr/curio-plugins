@@ -5,11 +5,14 @@
 .opt > select, .opt > input { width: 100%; }
 .seg.wide { display: flex; }
 .seg.wide .seg-btn { flex: 1; justify-content: center; }
+.tool-page-side[inert] > * { opacity: 0.45; }
 .slide { display: flex; align-items: center; gap: calc(0.7rem * var(--g)); }
 .slide input { flex: 1; min-width: 0; margin: 0; height: 1.26rem; appearance: none; background: transparent; cursor: pointer; }
-/* as the sliders of Curio's own windows */
+/* as the sliders of Curio's own windows, for Firefox once more */
 .slide input::-webkit-slider-runnable-track { height: 3px; border-radius: var(--round); background: linear-gradient(to right, var(--accent) var(--at), var(--surface-3) var(--at)); }
 .slide input::-webkit-slider-thumb { appearance: none; width: 1.12rem; height: 1.12rem; margin-top: calc(1.5px - 0.56rem); border-radius: var(--round); background: var(--text); }
+.slide input::-moz-range-track { height: 3px; border-radius: var(--round); background: linear-gradient(to right, var(--accent) var(--at), var(--surface-3) var(--at)); }
+.slide input::-moz-range-thumb { width: 1.12rem; height: 1.12rem; border: 0; border-radius: var(--round); background: var(--text); }
 .slide output { width: 2.1rem; text-align: right; font-variant-numeric: tabular-nums; }
 
 .list { width: clamp(round(17rem, 1px), 36%, round(24rem, 1px)); flex: none; overflow-y: auto; border-right: 1px solid var(--border); outline: none; }
@@ -42,7 +45,7 @@
 .stage[data-mode='difference']:not(.single) .back { display: none; }
 /* where nothing was converted there is nothing to compare */
 .stage.single .after, .stage.single .bar, .stage:not([data-mode='slider']) .bar { display: none; }
-.stage .bar { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: #fff; cursor: ew-resize; touch-action: none; }
+.stage .bar { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: #fff; box-shadow: 0 0 4px rgba(0, 0, 0, 0.5); cursor: ew-resize; touch-action: none; }
 .stage .bar span { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: round(2.1rem, 1px); height: round(2.1rem, 1px); border-radius: var(--round); background: #fff; color: #222; display: flex; align-items: center; justify-content: center; }
 .stage .note { position: absolute; inset: auto 0 calc(0.7rem * var(--g)); text-align: center; color: var(--text-muted); pointer-events: none; }
 .stage .note span { padding: 0.28rem 0.7rem; border-radius: calc(6px * var(--r)); background: var(--panel); }

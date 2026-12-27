@@ -31,28 +31,30 @@ async function run(model, device, pixels, channels) {
   const tensor = new ort.Tensor(type, input, [1, 3, tile, tile])
   const out = (await s.run({ [s.inputNames[0]]: tensor }))[s.outputNames[0]]
   const data = await out.getData()
-  const side = out.dims.at(-1)
+  const { dims } = out
   out.dispose()
   tensor.dispose()
-  return { data, side }
+  return { data, dims, side: dims.at(-1) }
 }
 
-/** How many times larger the model makes a picture. */
+/** How many times larger the model makes a picture, 0 when it makes something else. */
 export async function step({ model, device }) {
   const mine = turn.then(() => run(model, device, new Uint8Array(model.tile * model.tile * 4), [0, 1, 2]))
   turn = mine.catch(() => {})
-  return (await mine).side / model.tile
+  const { dims, side } = await mine
+  return dims.length === 4 && dims[1] === 3 && dims[2] === side ? side / model.tile : 0
 }
 
-/** Half the size, for models that enlarge more than twice as much as is asked for. */
-function halved({ data, side }) {
-  const half = side / 2
-  const out = new Float32Array(3 * half * half)
-  for (let c = 0, k = 0; c < 3; c++) for (let y = 0; y < half; y++) for (let x = 0; x < half; x++) {
-    const i = (c * side + 2 * y) * side + 2 * x
-    out[k++] = (data[i] + data[i + 1] + data[i + side] + data[i + side + 1]) / 4
+/** Smaller by the whole number `by`, for models that enlarge more than twice as much as is asked for. */
+function shrunk({ data, side }, by) {
+  const to = side / by
+  const out = new Float32Array(3 * to * to)
+  for (let c = 0, k = 0; c < 3; c++) for (let y = 0; y < to; y++) for (let x = 0; x < to; x++) {
+    let sum = 0
+    for (let j = 0; j < by; j++) for (let i = 0; i < by; i++) sum += data[(c * side + y * by + j) * side + x * by + i]
+    out[k++] = sum / by ** 2
   }
-  return { data: out, side: half }
+  return { data: out, side: to }
 }
 
 /** For each of `n` pixels of the result the two enlarged ones that make it up, from `first` on, and how much the first of them counts. `ratio` enlarged ones, up to 2, come to one of the result. */
@@ -91,8 +93,8 @@ export async function tile({ model, device, pixels, w, h, left, top, scale, alph
   const mine = turn.then(async () => [await run(model, device, pixels, [0, 1, 2]), alpha ? await run(model, device, pixels, [3, 3, 3]) : null])
   turn = mine.catch(() => {})
   const fitting = (made) => {
-    while (made && made.side > 2 * scale * model.tile) made = halved(made)
-    return made
+    const ratio = made && made.side / model.tile / scale
+    return ratio > 2 ? shrunk(made, Math.floor(ratio)) : made
   }
   const [colors, clear] = (await mine).map(fitting)
   const step = colors.side / model.tile

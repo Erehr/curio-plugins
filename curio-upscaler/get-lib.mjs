@@ -6,12 +6,19 @@ import os from 'node:os'
 import path from 'node:path'
 
 const PACKAGES = [
-  { name: 'onnxruntime-web', version: '1.31.1', to: 'onnxruntime', files: ['dist/ort.webgpu.min.mjs', 'dist/ort-wasm-simd-threaded.asyncify.mjs', 'dist/ort-wasm-simd-threaded.asyncify.wasm'] },
-  { name: '@winrisef/jpegli-wasm', version: '0.1.1', to: 'jpegli', files: ['dist/index.js', 'dist/jpegli.js', 'dist/jpegli.wasm', 'LICENSE', 'licenses/JPEGLI-LICENSE'] },
-  { name: '@jsquash/webp', version: '1.5.0', to: 'webp', files: ['codec/enc/webp_enc_simd.js', 'codec/enc/webp_enc_simd.wasm', 'LICENSE', 'codec/LICENSE.codec.md'] },
-  { name: '@jsquash/avif', version: '2.1.1', to: 'avif', files: ['codec/enc/avif_enc.js', 'codec/enc/avif_enc.wasm', 'LICENSE'] },
-  { name: '@jsquash/oxipng', version: '2.3.0', to: 'oxipng', files: ['codec/pkg/squoosh_oxipng.js', 'codec/pkg/squoosh_oxipng_bg.wasm', 'LICENSE', 'codec/LICENSE.codec.md'] },
+  { name: 'onnxruntime-web', version: '1.31.1', sha512: '5GeH+bWQ+HxM10z7erGlsWqryrwMbSvm/1tkIsKTT48g0fI19VXVVC435t4t7VsPdSQeS7NmuZPXrQ73k82URw==', to: 'onnxruntime', files: ['dist/ort.webgpu.min.mjs', 'dist/ort-wasm-simd-threaded.asyncify.mjs', 'dist/ort-wasm-simd-threaded.asyncify.wasm'] },
+  { name: '@winrisef/jpegli-wasm', version: '0.1.1', sha512: '4ITil/9svL0UykG+Oe3/r3KQGYPizwhDAUuZNDjG0AF0hxGzr1QWcsiDYKnsAYpRrg68yHn1V455WXQvIrTpJw==', to: 'jpegli', files: ['dist/index.js', 'dist/jpegli.js', 'dist/jpegli.wasm', 'LICENSE', ...['JPEGLI-LICENSE', 'JPEGLI-PATENTS', 'HIGHWAY-LICENSE', 'LIBJPEG-TURBO-LICENSE.md', 'README.ijg', 'EMSCRIPTEN-LICENSE'].map((f) => `licenses/${f}`)] },
+  { name: '@jsquash/webp', version: '1.5.0', sha512: 'KggLoj2MnRSfIqTeKe1EmbljTX2vuV7mh79k89PCL1pyqiDULcPM1L47twxXt0hkb68F70bXiL31MxsuoZtKFw==', to: 'webp', files: ['codec/enc/webp_enc_simd.js', 'codec/enc/webp_enc_simd.wasm', 'LICENSE', 'codec/LICENSE.codec.md'] },
+  { name: '@jsquash/avif', version: '2.1.1', sha512: 'LMRxd0fMgfCLtobDh0/sFYJMMiRJTNYSEEWvRDKXlAeZ08t3gI5V+1thIT0XjXJ+SVG7Zug9B0XPyx0Ti5VRNA==', to: 'avif', files: ['codec/enc/avif_enc.js', 'codec/enc/avif_enc.wasm', 'LICENSE'] },
 ]
+/** Licenses the packages leave out: of the runtime, and of what is inside the AVIF encoder at the versions it is built from. */
+const LICENSES = {
+  'onnxruntime/LICENSE': 'https://raw.githubusercontent.com/microsoft/onnxruntime/v1.31.1/LICENSE',
+  'onnxruntime/ThirdPartyNotices.txt': 'https://raw.githubusercontent.com/microsoft/onnxruntime/v1.31.1/ThirdPartyNotices.txt',
+  'avif/LICENSE.libavif': 'https://raw.githubusercontent.com/AOMediaCodec/libavif/v1.0.1/LICENSE',
+  'avif/LICENSE.libaom': 'https://aomedia.googlesource.com/aom/+/refs/tags/v3.7.0/LICENSE?format=TEXT',
+  'avif/PATENTS.libaom': 'https://aomedia.googlesource.com/aom/+/refs/tags/v3.7.0/PATENTS?format=TEXT',
+}
 const MODELS = 'https://huggingface.co/HerRei/localsr-models/resolve/a6fd7321ee59819f9d710d7a7d7c61b2718682b6'
 /** Each model's file with its SHA-256. */
 const FILES = {
@@ -32,10 +39,8 @@ async function get(url) {
 }
 
 const packages = PACKAGES.map(async (p) => {
-  const { dist } = JSON.parse(await get(`https://registry.npmjs.org/${p.name}/${p.version}`))
-  const bytes = await get(dist.tarball)
-  const [kind, sum] = dist.integrity.split('-')
-  if (createHash(kind).update(bytes).digest('base64') !== sum) throw new Error(`${p.name} arrived damaged`)
+  const bytes = await get(`https://registry.npmjs.org/${p.name}/-/${p.name.split('/').at(-1)}-${p.version}.tgz`)
+  if (createHash('sha512').update(bytes).digest('base64') !== p.sha512) throw new Error(`${p.name} isn't the file it was tested with`)
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'upscaler-'))
   fs.writeFileSync(path.join(tmp, 'package.tgz'), bytes)
   execFileSync('tar', ['-xzf', 'package.tgz'], { cwd: tmp })
@@ -52,3 +57,8 @@ const models = Object.entries(FILES).map(async ([name, sum]) => {
   console.log(name)
 })
 await Promise.all([...packages, ...models])
+for (const [to, url] of Object.entries(LICENSES)) {
+  const text = await get(url)
+  // this site answers in base64
+  fs.writeFileSync(path.join(lib, to), url.endsWith('=TEXT') ? Buffer.from(text.toString(), 'base64') : text)
+}

@@ -1,4 +1,6 @@
 // A picture enlarged tile by tile: on the graphics card, or on the processor with several tiles side by side.
+import { startWorker } from './start-worker.js'
+
 const PROCESSOR_WORKERS = Math.max(1, Math.min(6, (navigator.hardwareConcurrency || 4) - 2))
 /** Of a large model, each of which takes a gigabyte or more. */
 const HEAVY_WORKERS = Math.min(2, PROCESSOR_WORKERS)
@@ -6,6 +8,8 @@ const HEAVY_WORKERS = Math.min(2, PROCESSOR_WORKERS)
 const SPREAD = 24
 /** Two, so the graphics card has the next tile ready. */
 const AT_ONCE = 2
+/** Tiles of a whole picture asked for ahead of the one that is laid. */
+const AHEAD = 16
 
 let device = null
 /** Models the graphics card couldn't run. */
@@ -18,13 +22,20 @@ async function best() {
 }
 
 const queue = []
-const workers = []
+const workers = new Set()
 const page = { busy: 0 }
 let inPage = null
 let ids = 0
 
+/** Ends a worker, which gives back its memory. What it still had goes to another, or fails with `error`. */
+function end(worker, error) {
+  workers.delete(worker)
+  worker.it.terminate()
+  for (const { reject } of worker.waiting.values()) reject(error)
+}
+
 function start() {
-  const worker = { busy: 0, waiting: new Map(), it: new Worker(new URL('./tile-worker.js', import.meta.url), { type: 'module' }), started: false }
+  const worker = { busy: 0, waiting: new Map(), it: startWorker(new URL('./tile-worker.js', import.meta.url)), started: false }
   worker.it.onmessage = ({ data: { id, out, error } }) => {
     worker.started = true
     const { resolve, reject } = worker.waiting.get(id)
@@ -32,35 +43,35 @@ function start() {
     if (error) reject(new Error(error))
     else resolve(out)
   }
-  worker.it.onerror = (e) => {
-    workers.splice(workers.indexOf(worker), 1)
-    worker.it.terminate()
-    for (const { reject } of worker.waiting.values()) reject(Object.assign(new Error(e.message || 'The worker stopped'), { unstarted: !worker.started }))
-  }
-  workers.push(worker)
+  worker.it.onerror = (e) => end(worker, new Error(e.message || 'The worker stopped'))
+  workers.add(worker)
   return worker
 }
 
 async function work(worker, task, on) {
   const sent = { ...task, device: on, model: { ...task.model, url: task.model.url(on) } }
-  try {
-    if (inPage) return await (await inPage)[task.pixels ? 'tile' : 'step'](sent)
-    return await new Promise((resolve, reject) => {
-      const id = ++ids
-      worker.waiting.set(id, { resolve, reject })
-      worker.it.postMessage({ id, task: sent })
-    })
-  } catch (e) {
-    if (e.unstarted) {
-      // a page on another device has no origin, so its workers don't start
-      inPage ??= import('./engine.js')
-    } else if (on !== 'processor') {
+  if (worker === page) return (await inPage)[task.pixels ? 'tile' : 'step'](sent)
+  return new Promise((resolve, reject) => {
+    const id = ++ids
+    worker.waiting.set(id, { resolve, reject })
+    worker.it.postMessage({ id, task: sent })
+  })
+}
+
+/** Has a tile tried once more where that can help. Without an error `e` its worker was only ended. */
+function failed(e, one, worker, on) {
+  if (e) {
+    // workers don't start everywhere
+    if (worker !== page && !worker.started) inPage ??= import('./engine.js')
+    else if (on === 'processor') return one.reject(e)
+    else {
       console.warn('The graphics card can\'t run this model, the processor does:', e.message)
-      tooMuch.add(task.model.key)
-      on = 'processor'
-    } else throw e
-    return work(worker, task, on)
+      tooMuch.add(one.task.model.key)
+      // the graphics card may be lost to it for good
+      if (worker !== page) end(worker)
+    }
   }
+  queue.unshift(one)
 }
 
 let sending = false
@@ -73,18 +84,18 @@ async function next() {
       if (!queue.length) break
       const { model } = queue[0].task
       const on = tooMuch.has(model.key) ? 'processor' : usual
-      let worker
-      if (inPage) worker = page
-      else {
+      let worker = page
+      if (!inPage) {
         const most = on !== 'processor' ? 1 : model.heavy ? HEAVY_WORKERS : PROCESSOR_WORKERS
-        worker = workers.slice(0, most).sort((a, b) => a.busy - b.busy)[0]
-        if (!worker || (worker.busy && workers.length < most)) worker = start()
+        for (const w of [...workers].slice(most)) if (!w.busy) end(w)
+        worker = [...workers].slice(0, most).sort((a, b) => a.busy - b.busy)[0]
+        if (!worker || (worker.busy && workers.size < most)) worker = start()
       }
       if (worker.busy >= (on === 'processor' ? 1 : AT_ONCE)) return
-      const { task, resolve, reject, signal } = queue.shift()
-      if (signal?.aborted) continue
+      const one = queue.shift()
+      if (one.signal?.aborted) continue
       worker.busy++
-      work(worker, task, on).then(resolve, reject).finally(() => {
+      work(worker, one.task, on).then(one.resolve, (e) => failed(e, one, worker, on)).finally(() => {
         worker.busy--
         next()
       })
@@ -96,13 +107,18 @@ async function next() {
 
 function run(task, signal) {
   return new Promise((resolve, reject) => {
-    const one = { task, resolve, reject, signal }
-    queue.push(one)
-    signal?.addEventListener('abort', () => {
+    const stop = () => {
       const i = queue.indexOf(one)
       if (i >= 0) queue.splice(i, 1)
       reject(new DOMException('Stopped', 'AbortError'))
-    })
+    }
+    const one = { task, signal, reject, resolve: (out) => {
+      // it would keep every tile of a picture until the last one is done
+      signal?.removeEventListener('abort', stop)
+      resolve(out)
+    } }
+    queue.push(one)
+    signal?.addEventListener('abort', stop)
     next()
   })
 }
@@ -158,19 +174,31 @@ export class Enlarged {
     return { x, y, w: Math.min(this.core, this.image.width - x), h: Math.min(this.core, this.image.height - y) }
   }
 
-  /** The same with what the tile shares with those around it, `left` and `top` of it before the place. See-through pictures aren't blended, as that would thin them out. */
+  /** The same with what the tile shares with those around it, `left` and `top` of it before the place. */
   piece(n) {
     const { x, y, w, h } = this.place(n)
-    const over = this.alpha ? 0 : this.model.overlap
+    const over = this.model.overlap
     const [left, top] = [Math.min(over, x), Math.min(over, y)]
     const [right, bottom] = [Math.min(over, this.image.width - x - w), Math.min(over, this.image.height - y - h)]
-    return { x: x - left, y: y - top, w: w + left + right, h: h + top + bottom, left, top }
+    return { x: x - left, y: y - top, w: w + left + right, h: h + top + bottom, left, top, right }
   }
 
-  /** How much of each column or row of a tile covers the tile before it. */
-  #ramp(n, before) {
-    const over = 2 * this.model.overlap * this.scale
-    return Float32Array.from({ length: n * this.scale }, (_, i) => (before && i < over ? (i + 0.5) / over : 1))
+  /** How tile `n` is laid over those before it, with which it shares `across` columns and `down` rows: `share(x, y)` of a pixel is its own. Where four tiles meet it also makes way for the next one, or their shares wouldn't add up to 1. */
+  #blend(n) {
+    const { w, h } = this.place(n)
+    const { w: width, left, top, right } = this.piece(n)
+    const { scale, model: { overlap } } = this
+    const across = left && (left + Math.min(overlap, w)) * scale
+    const down = top && (top + Math.min(overlap, h)) * scale
+    const next = right && (overlap + right) * scale
+    const ramp = (i, shared) => Math.min(1, (i + 0.5) / shared)
+    const share = (x, y) => {
+      const own = ramp(x, across)
+      const row = ramp(y, down)
+      const kept = ramp(width * scale - 1 - x, next)
+      return (own * row * kept) / (1 - row + row * kept)
+    }
+    return { across, down, share }
   }
 
   get count() {
@@ -202,15 +230,14 @@ export class Enlarged {
 
   /** Enlarges tile `n` to be drawn, over those before it. */
   async show(n, signal) {
-    const { w, h, left, top } = this.piece(n)
+    const [w, h] = [this.piece(n).w * this.scale, this.piece(n).h * this.scale]
     const pixels = await this.tile(n, signal)
-    const blended = left || top
+    const { across, down, share } = this.#blend(n)
+    // see-through tiles are drawn as they are, since laying them over each other would thicken them
+    const blended = !this.alpha && (across || down)
     const drawn = blended ? pixels.slice() : pixels
-    if (blended) {
-      const [across, down] = [this.#ramp(w, left), this.#ramp(h, top)]
-      for (let y = 0, k = 3; y < down.length; y++) for (let x = 0; x < across.length; x++, k += 4) if (down[y] * across[x] < 1) drawn[k] = 255 * down[y] * across[x]
-    }
-    this.shown.set(n, { bitmap: await createImageBitmap(new ImageData(drawn, w * this.scale, h * this.scale)), pixels: blended ? pixels : null })
+    if (blended) for (let y = 0; y < h; y++) for (let x = 0; x < (y < down ? w : across); x++) drawn[(y * w + x) * 4 + 3] = 255 * share(x, y)
+    this.shown.set(n, { bitmap: await createImageBitmap(new ImageData(drawn, w, h)), pixels: blended ? pixels : null })
   }
 
   /** The whole picture as pixels. `progress` gets how much of it is done, from 0 to 1. */
@@ -218,18 +245,19 @@ export class Enlarged {
     const out = new Uint8ClampedArray(this.width * this.height * 4)
     const mine = new AbortController()
     const stop = AbortSignal.any([mine.signal, ...(signal ? [signal] : [])])
-    const tiles = Array.from({ length: this.count }, (_, n) => {
-      const tile = this.#drawn(n) ?? this.tile(n, stop)
-      // the first to fail ends the loop below
-      Promise.resolve(tile).catch(() => {})
-      return tile
-    })
+    const tiles = []
     try {
       // in order, as each may be blended into those before it
-      for (let n = 0; n < tiles.length; n++) {
+      for (let n = 0; n < this.count; n++) {
+        while (tiles.length < Math.min(this.count, n + AHEAD)) {
+          const tile = this.#drawn(tiles.length) ?? this.tile(tiles.length, stop)
+          // the first to fail ends the loop
+          Promise.resolve(tile).catch(() => {})
+          tiles.push(tile)
+        }
         this.#lay(out, await tiles[n], n)
         tiles[n] = null
-        progress((n + 1) / tiles.length)
+        progress((n + 1) / this.count)
       }
     } finally {
       mine.abort()
@@ -238,19 +266,18 @@ export class Enlarged {
   }
 
   #lay(out, tile, n) {
-    const { x, y, w, h, left, top } = this.piece(n)
-    const row = w * this.scale * 4
-    const [across, down] = [this.#ramp(w, left), this.#ramp(h, top)]
-    const blended = left ? 2 * this.model.overlap * this.scale : 0
-    for (let j = 0; j < h * this.scale; j++) {
+    const { x, y } = this.piece(n)
+    const [w, h] = [this.piece(n).w * this.scale, this.piece(n).h * this.scale]
+    const { across, down, share } = this.#blend(n)
+    for (let j = 0; j < h; j++) {
+      const from = j * w * 4
       const to = ((y * this.scale + j) * this.width + x * this.scale) * 4
-      const mixed = down[j] < 1 ? w * this.scale : blended
+      const mixed = j < down ? w : across
       for (let i = 0; i < mixed; i++) {
-        const share = down[j] * across[i]
-        for (let c = 0; c < 3; c++) out[to + i * 4 + c] += (tile[j * row + i * 4 + c] - out[to + i * 4 + c]) * share
-        out[to + i * 4 + 3] = 255
+        const own = share(i, j)
+        for (let k = i * 4; k < i * 4 + 4; k++) out[to + k] += (tile[from + k] - out[to + k]) * own
       }
-      out.set(tile.subarray(j * row + mixed * 4, (j + 1) * row), to + mixed * 4)
+      out.set(tile.subarray(from + mixed * 4, from + w * 4), to + mixed * 4)
     }
   }
 

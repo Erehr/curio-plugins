@@ -2,6 +2,7 @@ import { Compare } from './js/compare.js'
 import { readMetadata, typeOf } from './js/metadata.js'
 import { FOLDER, modelOf, ownModels } from './js/models.js'
 import { isAnimated, LONGEST_SIDE, pixels, seeThrough, TURNS, turnsItself } from './js/picture.js'
+import { startWorker } from './js/start-worker.js'
 import { Enlarged, stepOf } from './js/tiles.js'
 
 const curio = Curio.connect()
@@ -12,6 +13,8 @@ const ENDINGS = { jpg: ['jpg', 'jpeg', 'jfif', 'jpe'], png: ['png', 'apng', 'gif
 const READABLE = Object.values(ENDINGS).flat()
 /** What a picture may become, in pixels: four times a photo of 12 megapixels. More takes gigabytes of memory. */
 const MOST_PIXELS = 200e6
+/** Its encoder runs out of memory somewhere above 72 megapixels, and the web view has none of its own. */
+const MOST_IN_AVIF = 64e6
 const LONGEST = 16384
 /** Up to this many tiles are enlarged for the view. With more in it the difference couldn't be seen anyway. */
 const TILES_SHOWN = 96
@@ -26,8 +29,9 @@ let stopping = null
 let open = null
 /** The same enlarged for the view, tile by tile. */
 let enlarged = null
-/** The models in the plugin's folder, and how many times each one enlarges once that is known. */
+/** The models in the plugin's folder, those that turned out not to work, and how many times each one enlarges once that is known. */
 let own = []
+const useless = new Set()
 const steps = new Map()
 
 const compare = new Compare($('view'))
@@ -41,11 +45,13 @@ const local = (n, digits) => n.toLocaleString(document.documentElement.lang || u
 const fmtSize = (n) => (n < 1024 * 1024 ? `${local(Math.max(1, Math.round(n / 1024)))} KB` : `${local(n / 1024 / 1024, { maximumFractionDigits: 1, minimumFractionDigits: 1 })} MB`)
 const count = (n, one, many) => `${local(n)} ${n === 1 ? one : many}`
 const typeFor = (it) => (options.format === 'same' ? Object.keys(ENDINGS).find((t) => ENDINGS[t].includes(it.ext)) : options.format)
+/** Another file of the same name counts as another model. */
+const idOf = (model) => `${model.key} ${model.size}`
 /** The most the chosen model enlarges. */
 const most = () => Math.min(4, steps.get(options.model) ?? 4)
 /** The size chosen, or the largest the model can do. */
 const scaleNow = () => Math.min(options.scale, most())
-const tooLarge = ({ width, height }, type) => width * height * scaleNow() ** 2 > MOST_PIXELS || Math.max(width, height) * scaleNow() > Math.min(LONGEST, LONGEST_SIDE[type])
+const tooLarge = ({ width, height }, type) => width * height * scaleNow() ** 2 > (type === 'avif' ? MOST_IN_AVIF : MOST_PIXELS) || Math.max(width, height) * scaleNow() > Math.min(LONGEST, LONGEST_SIDE[type])
 
 // ---------------------------------------------------------------- list
 
@@ -73,7 +79,10 @@ const pictures = new IntersectionObserver((entries) => {
   for (const e of entries) {
     if (!e.isIntersecting) continue
     pictures.unobserve(e.target)
-    curio.item.thumbnail({ id: e.target.dataset.id }).then((b) => (e.target.src = URL.createObjectURL(b))).catch(() => {})
+    curio.item.thumbnail({ id: e.target.dataset.id }).then((b) => {
+      e.target.onload = () => URL.revokeObjectURL(e.target.src)
+      e.target.src = URL.createObjectURL(b)
+    }).catch(() => {})
   }
 }, { root: $('list'), rootMargin: '300px' })
 
@@ -83,7 +92,6 @@ function rowOf(it) {
   row.setAttribute('role', 'option')
   row.innerHTML = '<img class="pic" alt=""><div class="text"><span class="ellipsis name"></span><span class="ellipsis sub"></span></div><button type="button" class="icon-btn" aria-label="Remove from list" title="Remove from list"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg></button>'
   row.querySelector('.pic').dataset.id = it.id
-  row.querySelector('.name').textContent = row.querySelector('.name').title = it.name
   row.addEventListener('click', () => select(it))
   row.querySelector('button').addEventListener('click', (e) => {
     e.stopPropagation()
@@ -106,6 +114,8 @@ function renderRow(it) {
   if (!it.row) $('list').append((it.row = rowOf(it)))
   it.row.classList.toggle('selected', it === current)
   it.row.setAttribute('aria-selected', it === current)
+  const name = it.row.querySelector('.name')
+  name.textContent = name.title = it.name
   const [cls, text] = line(it)
   const sub = it.row.querySelector('.sub')
   sub.className = `ellipsis sub ${cls}`
@@ -124,6 +134,8 @@ function render() {
   $('summary').textContent = parts.join('. ')
   $('clear').disabled = !items.length || !!stopping
   $('upscale').disabled = !waiting.length || !!stopping
+  // what is being enlarged is saved as it was asked for
+  document.querySelector('.tool-page-side').inert = !!stopping
   renderOptions()
 }
 
@@ -146,9 +158,20 @@ async function read(it, signal) {
 
 /** The chosen model, ready to run. */
 async function chosen() {
-  const model = await modelOf(curio, options.model, stepOf)
-  steps.set(model.key, model.step)
-  return model
+  const { model: key } = options
+  try {
+    const model = await modelOf(curio, key, stepOf)
+    steps.set(key, model.step)
+    return model
+  } catch (e) {
+    const it = own.find((m) => m.key === key)
+    if (it) {
+      if (!useless.has(idOf(it))) curio.ui.notify({ text: `${it.name}: ${e.message}`, kind: 'error' }).catch(() => {})
+      useless.add(idOf(it))
+      listModels()
+    }
+    throw e
+  }
 }
 const enlarge = ({ image, alpha }, model) => new Enlarged(image, { model, scale: scaleNow(), alpha })
 
@@ -179,9 +202,13 @@ async function select(it) {
     const picture = await read(it, mine.signal)
     if (mine.signal.aborted) return
     if (picture.skipped) return newSide(SKIPPED[picture.skipped])
-    // Curio's own preview is upright
-    if (picture.turned) await compare.showBefore((await curio.item.previewUrl({ id: it.id, size: 4096 })).url)
-    if (mine.signal.aborted) return
+    if (picture.turned) {
+      // Curio's own preview is upright, but may be smaller
+      await compare.showBefore((await curio.item.previewUrl({ id: it.id, size: 4096 })).url)
+      if (mine.signal.aborted) return
+      compare.size = { w: picture.image.width, h: picture.image.height }
+      compare.fit()
+    }
     open = picture
     await preview()
   } catch (e) {
@@ -250,7 +277,7 @@ function inView() {
   const away = (p) => Math.hypot(x + (p.x + p.w / 2) * scale - w / 2, y + (p.y + p.h / 2) * scale - h / 2)
   const seen = []
   for (let n = 0; n < enlarged.count; n++) {
-    const p = enlarged.place(n)
+    const p = enlarged.piece(n)
     if (x + (p.x + p.w) * scale > 0 && y + (p.y + p.h) * scale > 0 && x + p.x * scale < w && y + p.y * scale < h) seen.push({ n, away: away(p) })
   }
   return seen.sort((a, b) => a.away - b.away).map((t) => t.n)
@@ -294,7 +321,7 @@ async function look() {
 /** The worker that makes the files, or nothing where a worker can't start. */
 const startWriter = () => new Promise((resolve) => {
   try {
-    const worker = new Worker(new URL('./js/file-worker.js', import.meta.url), { type: 'module' })
+    const worker = startWorker(new URL('./js/file-worker.js', import.meta.url))
     worker.onmessage = () => resolve(worker)
     worker.onerror = () => resolve(null)
   } catch {
@@ -318,69 +345,88 @@ async function fileOf(task) {
   return out
 }
 
-async function save(it, out, type) {
+/** Where the new file of `it` goes, asked for before the work, as not every one may be replaced. */
+async function placeFor(it, type) {
   const stem = it.name.toLowerCase().endsWith(`.${it.ext}`) ? it.name.slice(0, -it.ext.length - 1) : it.name
   const ending = type === typeFor({ ext: it.ext }) && ENDINGS[type].includes(it.ext) && !['gif', 'bmp', 'apng'].includes(it.ext) ? it.ext : type
   const name = `${stem}${options.save === 'beside' ? ` ${scaleNow()}x` : ''}.${ending}`
-  const { url } = await curio.item.writeUrl({ id: it.id, mode: options.save, name })
-  const reply = await fetch(url, { method: 'PUT', body: new Blob([out.bytes]) }).then((r) => r.json())
-  if (reply.error) throw new Error(reply.error.message)
+  return { name, ext: ending, url: (await curio.item.writeUrl({ id: it.id, mode: options.save, name })).url }
+}
+
+async function save(it, { url, name, ext }, { bytes, type, width, height }) {
+  const res = await fetch(url, { method: 'PUT', body: new Blob([bytes]) })
+  const reply = await res.json().catch(() => null)
+  if (!res.ok || reply?.error) throw new Error(reply?.error?.message ?? 'The file could not be saved')
+  const size = bytes.length
+  Object.assign(it, { state: 'done', out: { size, type, width, height } })
+  if (options.save === 'replace') Object.assign(it, { replaced: true, name, ext, size, width, height })
+}
+
+/** Back to the comparison after a batch, or when there is none after all. */
+function backToView() {
+  stopping = null
+  $('working').hidden = true
+  render()
+  if (enlarged) look()
+  else preview()
 }
 
 async function upscaleAll() {
   const list = items.filter((it) => it.state === 'waiting')
-  if (options.save === 'replace') {
-    const { ok } = await curio.ui.confirm({ title: `Replace ${count(list.length, 'picture', 'pictures')}?`, body: 'The original files go to the Recycle Bin.', okLabel: 'Replace' })
-    if (!ok) return
-  }
+  const { signal } = (stopping = new AbortController())
+  previews++
   showing?.abort()
   compare.say('')
-  stopping = new AbortController()
-  const { signal } = stopping
-  const using = { ...options }
-  previews++
+  render()
+  if (options.save === 'replace') {
+    const { ok } = await curio.ui.confirm({ title: `Replace ${count(list.length, 'picture', 'pictures')}?`, body: 'The original files go to the Recycle Bin.', okLabel: 'Replace' }).catch(() => ({}))
+    if (!ok) return backToView()
+  }
   let ended = 0
   const progress = (part = 0) => {
     $('working-text').textContent = `${local(ended)} of ${local(list.length)}`
     $('working-fill').style.width = `${((ended + part) / list.length) * 100}%`
   }
-  progress()
   $('working').hidden = false
-  render()
   const left = new Set()
   for (const it of list) {
+    progress()
     if (signal.aborted) break
+    // taken off the list meanwhile
+    if (!items.includes(it)) {
+      ended++
+      continue
+    }
     it.state = 'working'
     renderRow(it)
     let mine = null
     try {
+      const model = await chosen()
       const picture = open?.id === it.id ? open : await read(it, signal)
       const type = typeFor(it)
       const skipped = picture.skipped || (tooLarge(picture.image, type) && 'large')
       if (skipped) Object.assign(it, { state: 'skipped', why: SKIPPED[skipped] })
       else {
-        mine = open?.id === it.id && enlarged ? enlarged : enlarge(picture, await chosen())
+        const place = await placeFor(it, type)
+        mine = open?.id === it.id && enlarged ? enlarged : enlarge(picture, model)
         const { width, height } = mine
         const data = await mine.all((part) => progress(part * 0.95), signal)
-        const out = await fileOf({ image: { data, width, height }, type, quality: using.quality, alpha: picture.alpha, original: using.metadata ? picture.bytes : null, from: picture.from })
+        const out = await fileOf({ image: { data, width, height }, type, quality: options.quality, alpha: picture.alpha, original: options.metadata ? picture.bytes : null, from: picture.from })
         signal.throwIfAborted()
-        await save(it, out, type)
+        await save(it, place, { ...out, type, width, height })
         out.left.forEach((x) => left.add(x))
-        Object.assign(it, { state: 'done', replaced: using.save === 'replace', out: { size: out.bytes.length, type, width, height } })
       }
     } catch (e) {
       Object.assign(it, signal.aborted ? { state: 'waiting' } : { state: 'failed', why: e.message })
     }
     if (mine !== enlarged) mine?.close()
     if (it.state !== 'waiting') ended++
-    progress()
     renderRow(it)
   }
-  stopping = null
-  $('working').hidden = true
-  render()
-  if (enlarged) look()
-  else preview()
+  // it keeps the memory of the largest picture
+  writer?.then((worker) => worker?.terminate())
+  writer = null
+  backToView()
   if (current?.state === 'done') newSide(line(current)[1])
   if (left.size) curio.ui.notify({ text: `Some metadata was too large for the format and was left out: ${[...left].join(', ')}`, kind: 'info' }).catch(() => {})
 }
@@ -406,30 +452,20 @@ function renderOptions() {
 }
 
 /** With other options every picture can be enlarged again, a replaced one from the file it has now. */
-async function requeue() {
-  const again = items.filter((it) => READABLE.includes(it.ext) && it.state !== 'waiting')
-  const replaced = again.filter((it) => it.replaced)
-  for (const it of again) it.state = 'waiting'
-  if (!replaced.length) return
-  const rows = new Map((await curio.item.getMany({ ids: replaced.map((it) => it.id) })).map((r) => [r.id, r]))
-  for (const it of replaced) {
-    const r = rows.get(it.id)
-    Object.assign(it, { replaced: false, name: r.fileName, ext: r.ext, size: r.size, width: r.width, height: r.height })
-    const name = it.row.querySelector('.name')
-    name.textContent = name.title = it.name
-  }
-  render()
-  if (replaced.includes(current)) await select(current)
+function requeue() {
+  const again = current?.replaced
+  for (const it of items) if (READABLE.includes(it.ext)) Object.assign(it, { state: 'waiting', replaced: false })
+  if (again) select(current)
 }
 
 let timer = null
 /** `seen` says that the enlarged picture looks different now. */
 function changed(seen) {
-  if (!stopping) requeue().catch(() => {})
+  requeue()
   render()
   clearTimeout(timer)
   timer = setTimeout(() => curio.plugin.settings.set({ values: options }).catch(() => {}), 250)
-  if (!seen || !current || stopping) return
+  if (!seen || !current) return
   compare.factor = scaleNow()
   if (compare.fitted) compare.fit()
   preview()
@@ -437,8 +473,8 @@ function changed(seen) {
 
 /** Lists the models in the plugin's folder, where they may come and go while the window is open. */
 async function listModels() {
-  const now = await ownModels(curio).catch(() => [])
-  if (JSON.stringify(now) === JSON.stringify(own)) return
+  const now = (await ownModels(curio).catch(() => [])).filter((m) => !useless.has(idOf(m)))
+  if (stopping || JSON.stringify(now) === JSON.stringify(own)) return
   own = now
   for (const x of $('model').querySelectorAll('hr, [value^="own:"]')) x.remove()
   if (own.length) $('model').append(document.createElement('hr'), ...own.map((m) => Object.assign(document.createElement('option'), { value: m.key, textContent: m.name })))
@@ -448,7 +484,9 @@ async function listModels() {
   } else renderOptions()
 }
 let listing = null
-$('folder').addEventListener('click', async () => {
+// on another device the folder can't be opened, and its pages have no origin
+if (self.origin === 'null') $('folder').parentElement.remove()
+$('folder')?.addEventListener('click', async () => {
   try {
     await curio.plugin.data.reveal({ folder: FOLDER })
     listing ??= setInterval(listModels, 2000)
