@@ -4,16 +4,18 @@ const AUTHOR_PREFIXES = new Set(['van', 'von', 'de', 'del', 'della', 'di', 'da',
 
 const collapse = (s) => String(s ?? '').replace(/\s+/g, ' ').trim()
 
-/** "Taylor, Dennis E." as "Dennis E. Taylor"; "Jr." after a comma stays where it is. */
+/** "Taylor, Dennis E." as "Dennis E. Taylor", and "Miller, Walter M., Jr." or "Walter M. Miller, Jr." as "Walter M. Miller Jr.". */
 export function normalizeAuthor(name) {
-  const s = collapse(name)
-  const comma = s.indexOf(',')
-  if (comma > 0) {
-    const last = s.slice(0, comma).trim()
-    const first = s.slice(comma + 1).trim()
-    if (last && first && !AUTHOR_SUFFIXES.has(first.toLowerCase())) return collapse(`${first} ${last}`)
-  }
-  return s
+  const parts = collapse(name).split(/\s*,\s*/).filter(Boolean)
+  const suffix = parts.length > 1 && AUTHOR_SUFFIXES.has(parts[parts.length - 1].toLowerCase()) ? parts.pop() : ''
+  return [...parts.slice(1), parts[0], suffix].filter(Boolean).join(' ')
+}
+
+/** The names in a list such as "Ann Lee, Walter M. Miller, Jr.", where "Jr." belongs to the name before it. */
+export function splitAuthors(text, separator = ',') {
+  const out = []
+  for (const s of text.split(separator).map((x) => x.trim()).filter(Boolean)) out.push(out.length && AUTHOR_SUFFIXES.has(s.toLowerCase()) ? `${out.pop()} ${s}` : s)
+  return out
 }
 
 export function authorSortOne(name) {

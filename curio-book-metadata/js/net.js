@@ -65,9 +65,13 @@ export async function getText(url, headers) {
   }
 }
 
+/** The error for a site that gave nothing to go on, which isn't the same as not knowing the book. */
+export const noAnswer = (r) => new Error(!r ? 'the site can\'t be reached' : r.status === 200 ? 'the answer can\'t be read' : `the site answered ${r.status}`)
+
 export async function getJson(url) {
   const r = await getText(url)
-  return r && r.status === 200 ? r.json : null
+  if (r?.status !== 200) throw noAnswer(r)
+  return r.json
 }
 
 /** The answer's bytes as a Blob, or null when it isn't there. */

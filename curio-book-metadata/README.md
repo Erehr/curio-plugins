@@ -14,7 +14,7 @@ Needs the version of Curio it is released with, or a newer one. Pure JavaScript:
   - Embed cover: a JPEG cover is replaced where it is; any other cover picture stays for the pages that show it.
   - Normalize HTML and CSS (a port of epubclean.py): the publisher's styling goes, what it meant stays as a few fixed classes; fonts can go too.
   - Remove Calibre book jackets, remove unused CSS rules, remove image metadata (JPEG comments and XMP, PNG text; EXIF orientation and colour profiles stay), upgrade EPUB 2 to EPUB 3.
-  - DRM-protected books are never rewritten. Fonts obfuscated with the book's identifier are kept readable.
+  - Books with a fixed layout or read-aloud audio keep their own styles. DRM-protected and damaged books are never rewritten. Fonts obfuscated with the book's identifier are kept readable.
 - **Rename** (off by default): a Calibre-style template, by default `{author_sort} - {series:|[|}{series_index:0>2s| |] - }{title}`.
 
 ## Network

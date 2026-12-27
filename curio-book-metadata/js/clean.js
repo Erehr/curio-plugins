@@ -1,5 +1,5 @@
 // Cleaning a book's chapters: the publisher's styling goes, what it meant stays as a few fixed classes and plain tags (a port of the user's epubclean.py).
-import { NS, ln, zipPath, relPath } from './epub.js'
+import { NS, findName, ln, relPath, zipPath } from './epub.js'
 
 export const DEFAULT_CSS = 'p { margin: 0; }\nh1, h2, h3, h4, h5, h6 { margin: 1em 0; }\nh1 { font-size: 1.25em; }\nh2 { font-size: 1.2em; }\nh3 { font-size: 1.15em; }\nh4 { font-size: 1.1em; }\nh5 { font-size: 1.05em; }\nh6 { font-size: 1em; }\nblockquote { margin: 0 1em; }\nimg { max-width: 100%; height: auto; }\npre { white-space: pre-wrap; }\n'
 
@@ -51,6 +51,7 @@ const LEN_RE = /^([+-]?(?:\d+\.?\d*|\.\d+))(em|rem|ex|ch|px|pt|pc|in|cm|mm|%)?$/
 // percent lengths assume a line roughly 30em wide
 const UNIT_EM = { em: 1, rem: 1, ex: 0.5, ch: 0.5, px: 1 / 16, pt: 1 / 12, pc: 1, in: 6, cm: 6 / 2.54, mm: 0.6 / 2.54, '%': 0.3 }
 const SIZE_KEYWORDS = { 'xx-small': 0.6, 'x-small': 0.75, small: 0.89, medium: 1, large: 1.2, 'x-large': 1.5, 'xx-large': 2, 'xxx-large': 3 }
+const IMPORT_RE = /@import\s+(?:url\(\s*)?["']?([^"')\s;]+)/g
 const COMPOUND_RE = /^(\*|[a-zA-Z][\w-]*)?((?:[.#][\w-]+)*)$/
 const ROOT = { italic: false, bold: false, under: false, strike: false, caps: false, upper: false, align: 'justify', indent: 0, size: 1, tier: null }
 
@@ -629,7 +630,9 @@ const sameTag = (a, b) => ln(a) === ln(b) && a.namespaceURI === b.namespaceURI
 function mergeInline(body) {
   for (const el of walk(body)) {
     const p = el.parentElement
-    if (p && el.isConnected && MERGEABLE.has(ln(el)) && sameTag(el, p) && !hasAttrs(el) && !hasAttrs(p)) unwrap(el)
+    // an exponent's own exponent stays
+    const raised = /^su[bp]$/.test(ln(el)) && p?.childNodes.length > 1
+    if (p && el.isConnected && MERGEABLE.has(ln(el)) && !raised && sameTag(el, p) && !hasAttrs(el) && !hasAttrs(p)) unwrap(el)
   }
   for (const parent of walk(body)) {
     if (!parent.isConnected) continue
@@ -677,7 +680,7 @@ function cleanDoc(doc, keepIds, cssHref, hints, faked) {
   if (!body) return
   for (const el of [...root.getElementsByTagName('*')]) {
     const name = ln(el)
-    if (name === 'style' || (name === 'link' && /stylesheet/i.test(el.getAttribute('rel') || '')) || (name === 'meta' && /^(generator|author)$/i.test(el.getAttribute('name') || ''))) el.remove()
+    if ((name === 'style' && !el.closest('svg')) || (name === 'link' && /stylesheet/i.test(el.getAttribute('rel') || '')) || (name === 'meta' && /^(generator|author)$/i.test(el.getAttribute('name') || ''))) el.remove()
   }
   stripAttrs(root, keepIds)
   for (const el of walk(body)) stripAttrs(el, keepIds)
@@ -747,11 +750,13 @@ function namespaceAttributes(doc) {
   }
 }
 
+const prolog = (epub3) => `${XML_DECL}<!DOCTYPE html${epub3 ? '' : ' PUBLIC "-//W3C//DTD XHTML 1.1//EN" "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd"'}>\n`
+
 /** A chapter as XHTML text, or null when it would not be well-formed XML. */
-export function serializeChapter(doc) {
+export function serializeChapter(doc, epub3) {
   const root = doc.documentElement
   if (doc.contentType === 'text/html') namespaceAttributes(doc)
-  const text = `${XML_DECL}<!DOCTYPE html>\n${new XMLSerializer().serializeToString(root)}\n`
+  const text = `${prolog(epub3)}${new XMLSerializer().serializeToString(root)}\n`
   const check = new DOMParser().parseFromString(text, 'application/xhtml+xml')
   return check.getElementsByTagNameNS('*', 'parsererror').length ? null : text
 }
@@ -761,7 +766,9 @@ export function referencedIds(files) {
   const ids = new Set()
   for (const [name, data] of files) {
     if (!/\.(?:x?html?|ncx|opf|xml)$/i.test(name)) continue
-    for (const m of textOf(data).matchAll(/(?:href|src)\s*=\s*["'][^"']*#([^"']+)["']/g)) {
+    const text = textOf(data)
+    for (const m of text.matchAll(/\b(?:aria-labelledby|aria-describedby|headers)\s*=\s*["']([^"']+)["']/g)) for (const id of m[1].split(/\s+/)) ids.add(id)
+    for (const m of text.matchAll(/(?:href|src)\s*=\s*["'][^"']*#([^"']+)["']/g)) {
       try {
         ids.add(decodeURIComponent(m[1]))
       } catch {
@@ -773,14 +780,22 @@ export function referencedIds(files) {
 }
 
 function rulesOf(path, doc, files, cache) {
+  const parse = (text, base) => [...[...text.matchAll(IMPORT_RE)].flatMap((m) => sheet(zipPath(base, m[1]))), ...parseCss(text)]
+  const sheet = (href) => {
+    const css = findName(files, href)
+    if (!css) return []
+    if (!cache.has(css)) {
+      // sheets can import each other
+      cache.set(css, [])
+      cache.set(css, parse(textOf(files.get(css)).replace(/^﻿/, ''), css))
+    }
+    return cache.get(css)
+  }
   const rules = []
   for (const el of doc.getElementsByTagName('*')) {
     const name = ln(el)
-    if (name === 'link' && /stylesheet/i.test(el.getAttribute('rel') || '')) {
-      const css = zipPath(path, el.getAttribute('href') || '')
-      if (!cache.has(css)) cache.set(css, files.has(css) ? parseCss(textOf(files.get(css)).replace(/^﻿/, '')) : [])
-      rules.push(...cache.get(css))
-    } else if (name === 'style') rules.push(...parseCss(el.textContent))
+    if (name === 'link' && /stylesheet/i.test(el.getAttribute('rel') || '')) rules.push(...sheet(zipPath(path, el.getAttribute('href') || '')))
+    else if (name === 'style') rules.push(...parse(el.textContent, path))
   }
   return rules
 }
@@ -823,7 +838,7 @@ export function isCalibreJacket(text) {
 /** Rules whose selectors name no tag, class or id any chapter uses go, as do those selectors in a list; at-rules stay. */
 export function pruneCss(cssText, used) {
   const clean = cssText.replace(/^﻿/, '').replace(/\/\*[\s\S]*?\*\//g, '')
-  let kept = ''
+  let kept = [...clean.matchAll(/@(?:charset|import|namespace)\b(?:"[^"]*"|'[^']*'|[^"';{])*;/gi)].map((m) => `${m[0]}\n`).join('')
   let removed = 0
   for (const [prelude, body] of cssBlocks(clean)) {
     if (!prelude) continue
@@ -950,7 +965,7 @@ function navList(points, pad) {
 }
 
 export function navDocument(title, points, coverHref, bodyHref) {
-  let out = `${XML_DECL}<!DOCTYPE html>\n<html xmlns="${NS.xhtml}" xmlns:epub="${NS.epub}">\n<head><meta charset="utf-8"/><title>${escText(title || 'Contents')}</title></head>\n<body>\n  <nav epub:type="toc" id="toc">\n    <h1>Contents</h1>\n`
+  let out = `${prolog(true)}<html xmlns="${NS.xhtml}" xmlns:epub="${NS.epub}">\n<head><meta charset="utf-8"/><title>${escText(title || 'Contents')}</title></head>\n<body>\n  <nav epub:type="toc" id="toc">\n    <h1>Contents</h1>\n`
   out += navList(points, '    ')
   out += '  </nav>\n'
   if (coverHref || bodyHref) {
@@ -963,16 +978,15 @@ export function navDocument(title, points, coverHref, bodyHref) {
 }
 
 /** A cover page that shows `href` scaled to the screen, as Calibre makes them. */
-export function coverDocument(href, width, height, title) {
-  return `${XML_DECL}<!DOCTYPE html>\n<html xmlns="${NS.xhtml}" xmlns:epub="${NS.epub}">\n<head>\n  <title>${escText(title || 'Cover')}</title>\n  <style type="text/css">\n    @page { padding: 0; margin: 0; }\n    html, body { margin: 0; padding: 0; width: 100%; height: 100%; text-align: center; }\n    svg { width: 100%; height: 100%; display: block; }\n  </style>\n</head>\n<body epub:type="cover">\n  <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" version="1.1" width="100%" height="100%" viewBox="0 0 ${width} ${height}" preserveAspectRatio="xMidYMid meet">\n    <image width="${width}" height="${height}" xlink:href="${escAttr(href)}"/>\n  </svg>\n</body>\n</html>\n`
+export function coverDocument(href, width, height, title, epub3) {
+  return `${prolog(epub3)}<html xmlns="${NS.xhtml}"${epub3 ? ` xmlns:epub="${NS.epub}"` : ''}>\n<head>\n  <title>${escText(title || 'Cover')}</title>\n  <meta name="viewport" content="width=${width}, height=${height}"/>\n  <style type="text/css">\n    @page { padding: 0; margin: 0; }\n    html, body { margin: 0; padding: 0; width: 100%; height: 100%; text-align: center; }\n    svg { width: 100%; height: 100%; display: block; }\n  </style>\n</head>\n<body${epub3 ? ' epub:type="cover"' : ''}>\n  <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" version="1.1" width="100%" height="100%" viewBox="0 0 ${width} ${height}" preserveAspectRatio="xMidYMid meet">\n    <image width="${width}" height="${height}" xlink:href="${escAttr(href)}"/>\n  </svg>\n</body>\n</html>\n`
 }
 
-/** Whether a chapter is only a cover picture: little text, and named or pointing like a cover. */
+/** Whether a chapter is only a cover picture: little text, and the book's cover or, on a page named so, any picture. */
 export function isCoverPage(text, path, coverPath) {
   const bare = text.replace(/<style[^>]*>[\s\S]*?<\/style>/gi, '').replace(/<head[^>]*>[\s\S]*?<\/head>/gi, '').replace(/<[^>]+>/g, '')
   if (bare.trim().length > 120) return false
-  const name = (path.split('/').pop() || '').toLowerCase()
-  if (name.includes('cover') || name.includes('titlepage')) return true
-  return !!coverPath && text.toLowerCase().includes((coverPath.split('/').pop() || '').toLowerCase())
+  const shown = [...text.matchAll(/<(?:\w+:)?(?:img|image)\b[^>]*?\b(?:src|href)\s*=\s*["']([^"']+)/gi)].map((m) => zipPath(path, m[1]).toLowerCase())
+  return shown.includes(coverPath?.toLowerCase()) || (shown.length > 0 && path.split('/').pop().toLowerCase().includes('cover'))
 }
 

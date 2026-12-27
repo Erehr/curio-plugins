@@ -57,6 +57,17 @@ export function relPath(from, to) {
   return [...f.slice(i).map(() => '..'), ...t.slice(i)].map((s) => (s === '..' ? s : encodeURIComponent(s).replace(/%2F/g, '/'))).join('/')
 }
 
+/** The name `name` has among `files`: books made on Windows mix upper and lower case. */
+export function findName(files, name) {
+  if (files.has(name)) return name
+  const low = name.toLowerCase()
+  for (const k of files.keys()) if (k.toLowerCase() === low) return k
+  return null
+}
+
+/** Whether a dc:date is the book's own: Sigil notes each edit as a `modification`, Project Gutenberg its `conversion`. */
+export const isBookDate = (el) => !/^(?:modification|creation|conversion)$/i.test(attr(el, 'event') || '')
+
 const isImage = (item) => /^image\//i.test(item.mediaType)
 
 /** What a package document lists: manifest, spine, guide and the book's metadata. */
@@ -88,17 +99,19 @@ export function readPackage(doc) {
         if ((!role || role === 'aut') && n && !info.authors.includes(n)) info.authors.push(n)
         break
       }
-      case 'description':
+      case 'description': {
         // calibre keeps HTML here; the review form and Curio's notes want text
-        if (t && !info.description) info.description = /<[a-z][^>]*>/i.test(t) ? cleanDescription(t, false) : decodeEntities(t)
+        const d = decodeEntities(t)
+        if (d && !info.description) info.description = /<[a-z][^>]*>/i.test(d) ? cleanDescription(t, false) : d
         break
+      }
       case 'publisher':
         if (t && !info.publisher) info.publisher = decodeEntities(t)
         break
       case 'date': {
         const ev = (attr(el, 'event') || '').toLowerCase()
         const m = /^(\d{4}(?:-\d{2}(?:-\d{2})?)?)/.exec(t)
-        if (m && !t.startsWith('0101') && (ev === 'publication' || !info.published)) info.published = m[1]
+        if (m && isBookDate(el) && !t.startsWith('0101') && (ev === 'publication' || !info.published)) info.published = m[1]
         break
       }
       case 'language':
@@ -130,12 +143,12 @@ export function readPackage(doc) {
 }
 
 function readIdentifier(info, scheme, value) {
-  info.raw_identifiers.push({ scheme, value })
-  if (['uuid', 'calibre', 'uid'].includes(scheme)) return
   const v = value.trim()
-  const pre = /^(?:urn:)?([a-z][a-z0-9_-]*):(.+)$/i.exec(v)
-  const kind = scheme || (pre ? pre[1].toLowerCase() : '')
-  const body = scheme ? v : pre ? pre[2] : v
+  const pre = !scheme && /^(?:urn:)?([a-z][a-z0-9_-]*):(?!\/\/)(.+)$/i.exec(v)
+  const kind = scheme || (pre ? pre[1].toLowerCase() : /^https?:/i.test(v) ? 'uri' : '')
+  const body = pre ? pre[2] : v
+  info.raw_identifiers.push({ scheme: kind, value: body })
+  if (['uuid', 'calibre', 'uid'].includes(kind)) return
   if (kind === 'goodreads') {
     const d = body.replace(/\D/g, '')
     if (d) info.identifiers.goodreads = d
@@ -207,7 +220,7 @@ export async function inspectBook(item) {
   const doc = xmlDoc(opfText) || new DOMParser().parseFromString(opfText, 'text/html')
   const pkg = readPackage(doc)
   const enc = readEncryption(await text('META-INF/encryption.xml', 1 << 20))
-  const epub = { ...pkg.info, cover_preview: '', cover_width: 0, cover_height: 0, cover_dhash: null, encryption: enc.kind, opf_valid: !!xmlDoc(opfText) }
+  const epub = { ...pkg.info, cover_preview: '', cover_width: 0, cover_height: 0, cover_dhash: null, encryption: enc.kind }
   const cover = findCoverItem(pkg)
   const ce = cover && entry(zipPath(opfPath, cover.href))
   if (ce && ce.size <= MAX_COVER && enc.kind !== 'drm') {

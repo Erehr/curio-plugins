@@ -1,7 +1,7 @@
 // The backup sources: Open Library, Apple Books and Google Books, all JSON.
 import { getJson } from './net.js'
-import { checkIsbn, cleanDescription, filterGenres, normalizeLanguage, scoreCandidate, stripSubtitle, stripTitleNoise } from './matching.js'
-import { normalizeAuthor } from './naming.js'
+import { ENGLISH_ISBN, checkIsbn, cleanDescription, filterGenres, normalizeLanguage, scoreCandidate, stripSubtitle, stripTitleNoise } from './matching.js'
+import { normalizeAuthor, splitAuthors } from './naming.js'
 
 const str = (v) => (typeof v === 'string' ? v : '')
 
@@ -46,7 +46,10 @@ export async function searchOpenLibrary(query, settings, manual, maxResults) {
   for (const doc of docs) {
     const title = str(doc.title).trim()
     if (!title) continue
-    const isbns = (doc.isbn || []).map(checkIsbn).filter(Boolean)
+    // the work's publishers, languages and ISBNs are those of all its editions, in no order
+    const languages = (doc.language || []).map(normalizeLanguage)
+    const language = languages.includes(query.language) ? query.language : languages.length === 1 ? languages[0] : ''
+    const isbns = (doc.isbn || []).map(checkIsbn).filter((x) => x && (language !== 'en' || ENGLISH_ISBN.test(x)))
     const year = Number(doc.first_publish_year)
     const pub = year >= 1000 && year <= 2100 ? `${year}-01-01` : ''
     const cover = Number.isInteger(doc.cover_i) ? `https://covers.openlibrary.org/b/id/${doc.cover_i}-L.jpg` : ''
@@ -63,8 +66,8 @@ export async function searchOpenLibrary(query, settings, manual, maxResults) {
       published: pub,
       first_published: pub,
       edition_published: '',
-      publisher: str(doc.publisher?.[0]).trim(),
-      language: normalizeLanguage(str(doc.language?.[0])),
+      publisher: doc.publisher?.length === 1 ? str(doc.publisher[0]).trim() : '',
+      language,
       description: '',
       genres: filterGenres(doc.subject || [], settings.strip_noise_genres, settings.max_genres),
       identifiers: { goodreads: '', amazon: '', isbn: isbns.find((x) => x.length === 13) || isbns[0] || '' },
@@ -75,7 +78,7 @@ export async function searchOpenLibrary(query, settings, manual, maxResults) {
   const results = ranked(list, query, settings, manual, maxResults)
   const top = results[0]
   if (top?.work_id) {
-    const work = await getJson(`https://openlibrary.org${top.work_id}.json`)
+    const work = await getJson(`https://openlibrary.org${top.work_id}.json`).catch(() => null)
     const d = work?.description
     const text = typeof d === 'string' ? d : str(d?.value)
     if (text) top.description = cleanDescription(text, settings.strip_boilerplate)
@@ -99,7 +102,7 @@ export async function searchAppleBooks(query, settings, manual, maxResults) {
       source_label: 'Apple Books',
       url: str(item.trackViewUrl),
       title: stripTitleNoise(raw, query.series) || raw,
-      authors: str(item.artistName).split(/[&,]/).map(normalizeAuthor).filter(Boolean),
+      authors: splitAuthors(str(item.artistName), /[&,]/).map(normalizeAuthor).filter(Boolean),
       series: '',
       series_index: null,
       published: pub,

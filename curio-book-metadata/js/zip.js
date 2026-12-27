@@ -16,7 +16,9 @@ export function crc32(bytes) {
   return (c ^ 0xffffffff) >>> 0
 }
 
-const utf8 = new TextDecoder('utf-8')
+const utf8 = new TextDecoder('utf-8', { fatal: true })
+// deflate gains next to nothing on these
+const PACKED = /\.(?:jpe?g|png|gif|webp|avif|woff2?|mp3|m4a|mp4)$/i
 const encodeUtf8 = (s) => new TextEncoder().encode(s)
 
 async function transform(bytes, stream, limit) {
@@ -69,7 +71,12 @@ export function listZip(bytes) {
     const extraLen = view.getUint16(p + 30, true)
     const commentLen = view.getUint16(p + 32, true)
     const offset = view.getUint32(p + 42, true)
-    const name = utf8.decode(bytes.subarray(p + 46, p + 46 + nameLen))
+    let name
+    try {
+      name = utf8.decode(bytes.subarray(p + 46, p + 46 + nameLen))
+    } catch {
+      throw new Error('The names of the files in the book can\'t be read, so its file was left as it is')
+    }
     if (csize === 0xffffffff || usize === 0xffffffff || offset === 0xffffffff) throw new Error('Zip64 archives are not supported')
     if (!name.endsWith('/')) entries.push({ name, method, crc, csize, usize, offset, encrypted: !!(flags & 1) })
     p += 46 + nameLen + extraLen + commentLen
@@ -77,8 +84,8 @@ export function listZip(bytes) {
   return entries
 }
 
-/** One entry's bytes; `limit` caps what it may inflate to. */
-export async function readEntry(bytes, entry, limit = Infinity) {
+/** One entry's bytes, held against the size and checksum the archive lists: a damaged file packed again would pass for a sound one. */
+export async function readEntry(bytes, entry) {
   if (entry.encrypted) throw new Error(`${entry.name} is encrypted`)
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
   const at = entry.offset
@@ -86,9 +93,10 @@ export async function readEntry(bytes, entry, limit = Infinity) {
   const start = at + 30 + view.getUint16(at + 26, true) + view.getUint16(at + 28, true)
   const data = bytes.subarray(start, start + entry.csize)
   if (data.length < entry.csize) throw new Error(`${entry.name}: the archive is cut short`)
-  if (entry.method === 0) return data.slice()
-  if (entry.method !== 8) throw new Error(`${entry.name}: unsupported compression`)
-  return transform(data, new DecompressionStream('deflate-raw'), Math.min(limit, entry.usize || limit))
+  if (entry.method !== 0 && entry.method !== 8) throw new Error(`${entry.name}: unsupported compression`)
+  const out = entry.method ? await transform(data, new DecompressionStream('deflate-raw'), entry.usize).catch(() => null) : data
+  if (out?.length !== entry.usize || crc32(out) !== entry.crc) throw new Error(`${entry.name} in the book is damaged, so its file was left as it is`)
+  return out
 }
 
 /**
@@ -105,7 +113,7 @@ export async function unzip(bytes, { maxEntry = 64 << 20, maxTotal = 1 << 30 } =
   if (total > maxTotal) throw new Error('The book is too large to rewrite')
   const files = new Map()
   for (const e of entries) {
-    if (!files.has(e.name)) files.set(e.name, await readEntry(bytes, e, maxEntry))
+    if (!files.has(e.name)) files.set(e.name, await readEntry(bytes, e))
   }
   return files
 }
@@ -117,7 +125,7 @@ function dosTime(d) {
   }
 }
 
-/** A zip archive of `[name, bytes, { store }]` in the order given; stored entries stay uncompressed, as an EPUB's mimetype must. */
+/** A zip archive of `[name, bytes, { store }]` in the order given, as a Blob; stored entries stay uncompressed, as an EPUB's mimetype must. */
 export async function zip(entries) {
   const { time, date } = dosTime(new Date())
   const chunks = []
@@ -128,7 +136,7 @@ export async function zip(entries) {
     const crc = crc32(bytes)
     let method = 0
     let data = bytes
-    if (!opts?.store && bytes.length > 64) {
+    if (!opts?.store && !PACKED.test(name) && bytes.length > 64) {
       const packed = await transform(bytes, new CompressionStream('deflate-raw'), Infinity)
       if (packed.length < bytes.length) {
         method = 8
@@ -176,11 +184,5 @@ export async function zip(entries) {
   e.setUint16(10, central.length, true)
   e.setUint32(12, dirSize, true)
   e.setUint32(16, offset, true)
-  const out = new Uint8Array(offset + dirSize + 22)
-  let at = 0
-  for (const c of [...chunks, ...central, end]) {
-    out.set(c, at)
-    at += c.length
-  }
-  return out
+  return new Blob([...chunks, ...central, end], { type: 'application/epub+zip' })
 }

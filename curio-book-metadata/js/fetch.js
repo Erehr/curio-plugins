@@ -1,6 +1,6 @@
 // Finding a book's metadata: every source that is on, asked at once, the best match as primary and the others to switch to.
 import { run } from './net.js'
-import { analyzeWarnings, normalizeLanguage, pickBestQueryFields, titleSimilarity } from './matching.js'
+import { ENGLISH_ISBN, analyzeWarnings, normalizeLanguage, pickBestQueryFields, titleSimilarity } from './matching.js'
 import { searchGoodreads } from './goodreads.js'
 import { searchAppleBooks, searchGoogleBooks, searchOpenLibrary } from './sources.js'
 import { resolveCovers } from './covers.js'
@@ -41,12 +41,14 @@ export async function fetchBook(book, settings, { sources, text } = {}) {
     const lang = normalizeLanguage(primary.language || epub.language)
     const sameLang = (c) => !c.language || !lang || normalizeLanguage(c.language) === lang
     const others = ORDER.flatMap((s) => bySource[s] || []).filter(sameLang)
+    // what was typed may be another book than the file says
+    const own = typed ? {} : epub.identifiers
     if (!primary.identifiers.isbn) {
       // an English book shouldn't take, say, a German edition's ISBN (978-3)
-      const isbn = others.map((c) => c.identifiers?.isbn).find((i) => i && !(lang === 'en' && i.length === 13 && i.startsWith('978') && !'01'.includes(i[3])))
+      const isbn = own.isbn || others.map((c) => c.identifiers?.isbn).find((i) => i && (lang !== 'en' || ENGLISH_ISBN.test(i)))
       if (isbn) primary.identifiers.isbn = isbn
     }
-    if (!primary.identifiers.amazon && epub.identifiers.amazon) primary.identifiers.amazon = epub.identifiers.amazon
+    primary.identifiers.amazon ||= own.amazon || ''
     if (!primary.publisher) primary.publisher = others.find((c) => c.publisher)?.publisher || ''
     if (!primary.description) primary.description = others.find((c) => c.description)?.description || ''
   }
@@ -54,6 +56,6 @@ export async function fetchBook(book, settings, { sources, text } = {}) {
     ? [primary, ...ORDER.flatMap((s) => (bySource[s] || []).filter((c) => titleSimilarity(primary.title, c.title, primary.series || query.series) >= 0.85).slice(0, 2))]
     : []
   const covers = await resolveCovers(pool, epub.cover_dhash, settings.sources.kindle_covers, 5)
-  const failed = problems.map((message) => ({ field: 'source', level: 'error', code: 'source_failed', message }))
+  const failed = problems.map((message) => ({ field: 'source', level: primary ? 'info' : 'error', code: 'source_failed', message }))
   return { query, bySource, primarySource, primary, covers, problems, warnings: [...failed, ...analyzeWarnings(epub, fnHint, primary, covers[0])] }
 }

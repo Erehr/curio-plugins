@@ -1,5 +1,5 @@
 // Editing a package document in place: only what changed is touched, so contributors, rights and anything this plugin doesn't know stay as the book had them.
-import { NS, attr, kids, ln, xmlDoc } from './epub.js'
+import { NS, attr, isBookDate, kids, ln, xmlDoc } from './epub.js'
 import { checkAsin, checkIsbn, normalizeLanguage } from './matching.js'
 import { authorSortOne, formatSeriesIndex, normalizeAuthor } from './naming.js'
 
@@ -79,6 +79,9 @@ function identifierKind(el) {
 
 const opfAttr = (el, local) => [...el.attributes].find((a) => (a.namespaceURI === NS.opf || a.name.startsWith('opf:')) && a.localName.split(':').pop() === local)
 
+/** A random UUID; crypto.randomUUID is missing from pages of a network library read over plain http. */
+const uuid = () => '10000000-1000-4000-8000-100000000000'.replace(/[018]/g, (c) => (c ^ (crypto.getRandomValues(new Uint8Array(1))[0] & (15 >> (c / 4)))).toString(16))
+
 const sameList = (a, b) => (a || []).join('\u0001') === (b || []).join('\u0001')
 
 /**
@@ -103,6 +106,7 @@ export function embedMetadata(pkg, draft, original, epub3, keepUniqueId = false)
     setDc('title', title)
     // calibre's sort form of the old title would sort the book by it; calibre makes it again when it is missing
     for (const m of kids(md, 'meta')) if ((attr(m, 'name') || '').toLowerCase() === 'calibre:title_sort') drop(m)
+    for (const m of refinesOf(md, attr(first('title'), 'id'))) if (attr(m, 'property') === 'file-as') drop(m)
   }
 
   const authors = (draft.authors || []).map(normalizeAuthor).filter(Boolean)
@@ -166,8 +170,9 @@ export function embedMetadata(pkg, draft, original, epub3, keepUniqueId = false)
   const oldSubjects = kids(md, 'subject')
   const rawGenres = oldSubjects.map((s) => s.textContent.trim()).filter(Boolean)
   if (!sameList(genres, rawGenres)) {
-    const anchor = oldSubjects.length ? nextKept(oldSubjects[0], new Set(oldSubjects)) : null
-    for (const s of oldSubjects) drop(s)
+    const doomed = new Set(oldSubjects.flatMap(refined))
+    const anchor = oldSubjects.length ? nextKept(oldSubjects[0], doomed) : null
+    for (const d of doomed) drop(d)
     for (const g of genres) place(md, dcEl(md, 'subject', g), anchor)
     changed = true
   }
@@ -179,7 +184,7 @@ export function embedMetadata(pkg, draft, original, epub3, keepUniqueId = false)
     const matching = kids(md, 'identifier').filter((el) => identifierKind(el) === kind || (kind === 'amazon' && identifierKind(el) === 'mobi-asin'))
     if (wanted[kind] === (was[kind] || '') && matching.length <= 1) continue
     const uniqueEl = matching.find((el) => attr(el, 'id') === pkg.uniqueId) || null
-    for (const el of matching) if (el !== uniqueEl) drop(el)
+    for (const el of matching.filter((x) => x !== uniqueEl).flatMap(refined)) drop(el)
     const value = wanted[kind] ? (epub3 ? (kind === 'isbn' ? `urn:isbn:${wanted[kind]}` : `${kind}:${wanted[kind]}`) : wanted[kind]) : ''
     if (uniqueEl && !keepUniqueId) {
       const oldScheme = opfAttr(uniqueEl, 'scheme')
@@ -190,8 +195,8 @@ export function embedMetadata(pkg, draft, original, epub3, keepUniqueId = false)
         if (!epub3) uniqueEl.setAttributeNS(NS.opf, 'opf:scheme', kind.toUpperCase())
       } else {
         // <package unique-identifier> must keep pointing at an existing <dc:identifier>; swap cleared ids to a UUID
-        const uuid = typeof crypto?.randomUUID === 'function' ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`
-        uniqueEl.textContent = `urn:uuid:${uuid}`
+        for (const r of refinesOf(md, pkg.uniqueId)) drop(r)
+        uniqueEl.textContent = `urn:uuid:${uuid()}`
         if (!epub3) uniqueEl.setAttributeNS(NS.opf, 'opf:scheme', 'UUID')
       }
     } else if (value) {
@@ -318,7 +323,7 @@ export function upgradeToEpub3(pkg, keepUniqueId = false) {
   doc.documentElement.setAttribute('version', '3.0')
   const md = pkg.metadata
   if (!md) return
-  for (const el of [...kids(md, 'creator'), ...kids(md, 'contributor')]) {
+  for (const el of [...kids(md, 'title'), ...kids(md, 'creator'), ...kids(md, 'contributor')]) {
     const role = opfAttr(el, 'role')
     const fileAs = opfAttr(el, 'file-as')
     if (!role && !fileAs) continue
@@ -351,7 +356,7 @@ export function upgradeToEpub3(pkg, keepUniqueId = false) {
     el.textContent = s === 'isbn' ? `urn:isbn:${v}` : s === 'uuid' ? `urn:uuid:${v}` : `${s}:${v}`
   }
   const dates = kids(md, 'date')
-  const keep = dates.find((d) => (attr(d, 'event') || '').toLowerCase() === 'publication') || dates.find((d) => !attr(d, 'event')) || dates[0]
+  const keep = dates.find((d) => (attr(d, 'event') || '').toLowerCase() === 'publication') || dates.find((d) => !attr(d, 'event')) || dates.find(isBookDate)
   for (const d of dates) {
     if (d !== keep) drop(d)
     else {

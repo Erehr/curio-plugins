@@ -46,6 +46,9 @@ export function normalizeLanguage(raw) {
   return /^[a-z]{2}$/.test(base) ? base : k
 }
 
+/** An ISBN of the groups given to books in English. */
+export const ENGLISH_ISBN = /^(?:(?:978)?[01]\d{8}[\dX]|9798\d{9})$/
+
 /** A valid ISBN-10 or ISBN-13 (digits only), or null. */
 export function checkIsbn(raw) {
   const stripped = String(raw ?? '').trim().replace(/^(?:urn:)?(?:isbn:)?/i, '')
@@ -56,7 +59,7 @@ export function checkIsbn(raw) {
     for (let i = 0; i < 10; i++) sum += (10 - i) * (digits[i] === 'X' ? 10 : +digits[i])
     return sum % 11 === 0 ? digits : null
   }
-  if (digits.length === 13 && /^\d+$/.test(digits)) {
+  if (/^97[89]\d{10}$/.test(digits)) {
     let sum = 0
     for (let i = 0; i < 13; i++) sum += +digits[i] * (i % 2 ? 3 : 1)
     return sum % 10 === 0 ? digits : null
@@ -156,8 +159,8 @@ export function titleSimilarity(queryTitle, candidateTitle, seriesHint = '') {
   const qBase = fold(stripSubtitle(qClean))
   const cBase = fold(stripSubtitle(cClean))
   if (qBase && qBase === cBase) return 0.96
-  if (c.startsWith(q) && /^\s*[:\-(]/.test(c.slice(q.length))) return 0.94
-  if (q.startsWith(c) && /^\s*[:\-(]/.test(q.slice(c.length))) return 0.92
+  if (c.startsWith(q) && /^\s*[:,\-(]/.test(c.slice(q.length))) return 0.94
+  if (q.startsWith(c) && /^\s*[:,\-(]/.test(q.slice(c.length))) return 0.92
   const qt = titleTokens(qClean)
   const ct = titleTokens(cClean)
   if (!qt.size || !ct.size) return 0
@@ -227,6 +230,7 @@ export function pickBestQueryFields(epub, fnHint) {
   }
   const first = allTitles[0] || ''
   return {
+    language: epub.language || '',
     title: stripTitleNoise(first, series) || first,
     all_titles: allTitles,
     authors,
@@ -305,11 +309,12 @@ export function decodeEntities(s) {
 /** A description as plain text: paragraphs kept, tags and web-serial or librarian notes taken out. */
 export function cleanDescription(raw, stripBoilerplate = true) {
   if (!String(raw ?? '').trim()) return ''
-  let s = String(raw)
+  // decoded first, as tags can be escaped too; a tag begins with a letter, unlike the "<" of "a < b"
+  const s = decodeEntities(raw)
     .replace(/<\s*br\s*\/?\s*>/gi, '\n')
     .replace(/<\/\s*(?:p|div|li|blockquote)\s*>/gi, '\n\n')
-    .replace(/<[^>]+>/g, '')
-  s = decodeEntities(s).replace(/\r\n?/g, '\n').replace(/ /g, ' ')
+    .replace(/<\/?[a-z!][^>]*>/gi, '')
+    .replace(/\r\n?/g, '\n').replace(/ /g, ' ')
   let text = s.split('\n').map((l) => l.replace(/\s+/g, ' ').trim()).join('\n').replace(/\n{3,}/g, '\n\n').trim()
   if (stripBoilerplate) {
     for (;;) {
@@ -347,10 +352,13 @@ export function dhashSimilarity(a, b) {
   return Math.round((1 - bits / 64) * 1000) / 1000
 }
 
+export const DRM_WARNING = { field: 'source', level: 'warn', code: 'drm', message: 'DRM-protected: only Curio\'s metadata can be updated, not the file.' }
+
 /** What the reviewer should look at before applying a match. */
 export function analyzeWarnings(epub, fnHint, cand, bestCover) {
   const out = []
   const push = (field, level, code, message) => out.push({ field, level, code, message })
+  if (epub.encryption === 'drm') out.push(DRM_WARNING)
   if (!cand) {
     push('source', 'error', 'no_match', 'No match found in the sources that are on.')
     return out

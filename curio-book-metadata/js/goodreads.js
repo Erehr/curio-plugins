@@ -1,5 +1,5 @@
 // Goodreads: search by its autocomplete, a book's details from its page's Next.js data, the Kindle edition from the work's editions and the main order from the series page.
-import { getText, nap } from './net.js'
+import { getText, nap, noAnswer } from './net.js'
 import { authorSimilarity, checkAsin, checkIsbn, cleanDescription, decodeEntities, filterGenres, fold, normalizeLanguage, scoreCandidate, stripSubtitle, stripTitleNoise, titleSimilarity, words } from './matching.js'
 import { normalizeAuthor } from './naming.js'
 
@@ -33,20 +33,14 @@ async function autocomplete(query) {
   const q = query.trim()
   if (!q) return []
   const url = `${BASE}/book/auto_complete?format=json&q=${encodeURIComponent(q)}`
+  let r
   for (let attempt = 0; attempt < 2; attempt++) {
-    const r = await getText(url)
-    if (!r) {
-      await nap(400)
-      continue
-    }
-    if (r.status === 200 && Array.isArray(r.json)) return r.json.filter((x) => x && x.bookId != null)
-    if ([429, 500, 502, 503].includes(r.status)) {
-      await nap(800 * (attempt + 1))
-      continue
-    }
-    return []
+    r = await getText(url)
+    if (r?.status === 200 && Array.isArray(r.json)) return r.json.filter((x) => x && x.bookId != null)
+    if (r && ![429, 500, 502, 503].includes(r.status)) break
+    await nap(r ? 800 * (attempt + 1) : 400)
   }
-  return []
+  throw noAnswer(r)
 }
 
 /** A series page's books, asked once even when several books of the series are fetched at the same time. */
@@ -54,7 +48,7 @@ function seriesPage(seriesUrl) {
   if (!seriesUrl) return null
   const url = seriesUrl.startsWith('http') ? seriesUrl : `${BASE}${seriesUrl}`
   if (!url.startsWith(`${BASE}/`)) return null
-  if (!seriesCache.has(url)) seriesCache.set(url, readSeriesPage(url).catch(() => null))
+  if (!seriesCache.has(url)) seriesCache.set(url, readSeriesPage(url).catch(() => null).then((page) => page || (seriesCache.delete(url), null)))
   return seriesCache.get(url)
 }
 
@@ -138,13 +132,14 @@ function kindleAsinFromLinks(links, strictKindle = false) {
 export async function bookDetails(bookId, settings, followed = false) {
   const bid = String(bookId).replace(/\D/g, '')
   if (!bid) return null
-  const key = `${bid}:${settings.prefer_kindle}:${settings.date_mode}:${settings.resolve_series_page}`
+  const key = `${bid}:${JSON.stringify(settings)}`
   if (bookCache.has(key)) return structuredClone(bookCache.get(key))
   // the plain /book/show/<id> address can meet a firewall challenge; .xml answers the same Next.js page
   const url = `${BASE}/book/show/${bid}.xml`
   let apollo = null
+  let r
   for (let attempt = 0; attempt < 3 && !apollo; attempt++) {
-    const r = await getText(url)
+    r = await getText(url)
     if (!r) {
       await nap(500)
       continue
@@ -161,7 +156,7 @@ export async function bookDetails(bookId, settings, followed = false) {
     } catch {}
     if (!apollo) await nap(450)
   }
-  if (!apollo) return null
+  if (!apollo) throw noAnswer(r)
 
   let bj = null
   let work = null
@@ -219,13 +214,13 @@ export async function bookDetails(bookId, settings, followed = false) {
   const linkKindleAsin = settings.prefer_kindle ? kindleAsinFromLinks(bj.links, isAudio) : null
   // Audible-first books often make the audiobook Goodreads' canonical edition; follow its Kindle link to the actual Kindle edition.
   if (isAudio && linkKindleAsin && !followed) {
-    const hits = await autocomplete(linkKindleAsin)
+    const hits = await autocomplete(linkKindleAsin).catch(() => [])
     const match = hits.find((h) => {
       const id = String(h.bookId ?? '').replace(/\D/g, '')
       return id && id !== bid && (!workId || !h.workId || str(h.workId) === workId)
     })
     if (match) {
-      const kindleRec = await bookDetails(match.bookId, settings, true)
+      const kindleRec = await bookDetails(match.bookId, settings, true).catch(() => null)
       if (kindleRec) {
         bookCache.set(key, kindleRec)
         return structuredClone(kindleRec)
@@ -383,7 +378,8 @@ export async function searchGoodreads(query, settings, manual, maxResults) {
   if (mq) {
     const m = /goodreads\.com\/book\/show\/(\d+)/.exec(mq)
     if (m) push(m[1], 'manual_id')
-    else if (/^\d{4,}$/.test(mq)) push(mq, 'manual_id')
+    // a short number is sooner a title ("1984", "2666"), and an ISBN is found by searching for it
+    else if (/^\d{5,}$/.test(mq) && !checkIsbn(mq)) push(mq, 'manual_id')
     else {
       const byWork = new Map()
       const addManual = (list) => {
@@ -432,7 +428,7 @@ export async function searchGoodreads(query, settings, manual, maxResults) {
     if (strong) {
       const fast = []
       for (const [bid, reason] of ids.slice(0, 2)) {
-        const rec = await bookDetails(bid, settings)
+        const rec = await bookDetails(bid, settings).catch(() => null)
         const s = rec && scoreCandidate(query, rec, strict)
         if (s && s.score >= 1600) {
           rec.match_score = s.score
@@ -498,8 +494,9 @@ export async function searchGoodreads(query, settings, manual, maxResults) {
 
   const limit = mq ? maxResults + 2 : Math.max(maxResults, 4)
   const bestByWork = new Map()
+  let trouble = null
   for (const [bid, reason] of ids.slice(0, limit)) {
-    const rec = await bookDetails(bid, settings)
+    const rec = await bookDetails(bid, settings).catch((e) => void (trouble = e))
     if (!rec) continue
     const wid = rec.work_id || bid
     if (mq) {
@@ -519,5 +516,6 @@ export async function searchGoodreads(query, settings, manual, maxResults) {
     }
     if (bestByWork.size >= maxResults) break
   }
+  if (trouble && !bestByWork.size) throw trouble
   return [...bestByWork.values()].sort((a, b) => b.match_score - a.match_score)
 }

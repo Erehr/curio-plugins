@@ -1,9 +1,10 @@
-import { authorSort, formatSeriesIndex, formatTemplate } from './js/naming.js'
+import { authorSort, formatSeriesIndex, formatTemplate, normalizeAuthor, splitAuthors } from './js/naming.js'
 import { curio, run } from './js/net.js'
 import { inspectBook } from './js/epub.js'
 import { allSources, fetchBook } from './js/fetch.js'
 import { applyBook, polishTouchesFile as touchesFile } from './js/apply.js'
 import { fitCover } from './js/covers.js'
+import { DRM_WARNING, titleSimilarity } from './js/matching.js'
 
 const DEFAULT_SETTINGS = {
   sources: { goodreads: true, kindle_covers: true, openlibrary: true, apple_books: true, google_books: false },
@@ -257,21 +258,24 @@ function currentBook() {
 
 function draftFromCandidate(c, ep) {
   if (!c) return null
+  // a search can also find that the file says it is another book, whose series and identifiers go then
+  const own = ep && titleSimilarity(ep.title, c.title, ep.series) >= 0.55 ? ep : null
   return {
     title: c.title || '',
-    authors: [...(c.authors?.length ? c.authors : ep?.authors || [])],
-    series: c.series || '',
-    series_index: c.series_index ?? null,
     // what the source doesn't know stays as the book has it; a field emptied in the review is taken out
+    authors: c.authors?.length ? [...c.authors] : (ep?.authors || []).map(normalizeAuthor),
+    // only Goodreads knows series, so without one there the book has none
+    series: c.source === 'goodreads' ? c.series || '' : own?.series || '',
+    series_index: (c.source === 'goodreads' ? c.series_index : own?.series_index) ?? null,
     published: c.published || ep?.published || '',
     publisher: c.publisher || ep?.publisher || '',
     language: c.language || ep?.language || '',
     description: c.description || ep?.description || '',
-    genres: [...(c.genres || [])],
+    genres: [...(c.genres?.length ? c.genres : own?.genres || [])],
     identifiers: {
-      goodreads: c.identifiers?.goodreads || '',
-      amazon: c.identifiers?.amazon || '',
-      isbn: c.identifiers?.isbn || '',
+      goodreads: c.identifiers?.goodreads || own?.identifiers?.goodreads || '',
+      amazon: c.identifiers?.amazon || own?.identifiers?.amazon || '',
+      isbn: c.identifiers?.isbn || own?.identifiers?.isbn || '',
     },
   }
 }
@@ -280,7 +284,7 @@ function draftFromEpub(ep) {
   if (!ep) return null
   return {
     title: ep.title || '',
-    authors: [...(ep.authors || [])],
+    authors: (ep.authors || []).map(normalizeAuthor),
     series: ep.series || '',
     series_index: ep.series_index ?? null,
     published: ep.published || '',
@@ -301,7 +305,7 @@ async function addItemIds(ids) {
   if (!unique.length) return
   const fetched = await curio.item.getMany({ ids: unique }).catch(() => [])
   const list = Array.isArray(fetched) ? fetched : (fetched?.items || [])
-  const epubs = list.filter((it) => String(it.ext || '').toLowerCase() === 'epub' && it.path)
+  const epubs = list.filter((it) => String(it.ext || '').toLowerCase() === 'epub')
   if (!epubs.length) {
     if (list.length) notify('Only .epub books are supported.')
     return
@@ -310,7 +314,6 @@ async function addItemIds(ids) {
   const added = epubs.map((it) => ({
     id: String(it.id),
     name: it.fileName || it.name || `${it.id}.epub`,
-    path: it.path,
     annotation: it.annotation || '',
     status: 'inspecting',
     include: false,
@@ -335,6 +338,8 @@ async function addItemIds(ids) {
 
 async function inspectBooks(books) {
   if (!books.length) return
+  // added during a run, they are read after it
+  while (state.busy) await new Promise((r) => idle.push(r))
   run.stopped = false
   let done = 0
   setBusy('inspect', `Reading ${books.length} EPUB${books.length === 1 ? '' : 's'}…`, 0, books.length)
@@ -346,7 +351,7 @@ async function inspectBooks(books) {
         b.fnHint = fnHint
         b.status = 'pending'
         b.draft = draftFromEpub(epub)
-        if (epub.encryption === 'drm') b.warnings = [{ field: 'source', level: 'warn', code: 'drm', message: 'DRM-protected: only Curio\'s metadata can be updated, not the file.' }]
+        if (epub.encryption === 'drm') b.warnings = [DRM_WARNING]
       } catch (e) {
         b.status = 'error'
         b.error = e?.message || String(e)
@@ -376,7 +381,6 @@ function applyFetchedResult(b, r) {
   b.selectedCoverUrl = b.covers[0]?.url || ''
   b.keepCover = !b.selectedCoverUrl
   b.warnings = r.warnings
-  if (b.epub.encryption === 'drm') b.warnings.unshift({ field: 'source', level: 'warn', code: 'drm', message: 'DRM-protected: only Curio\'s metadata can be updated, not the file.' })
   if (r.primary) {
     b.draft = draftFromCandidate(r.primary, b.epub)
     b.primaryRecord = r.primary
@@ -424,6 +428,14 @@ function defaultQuery(b) {
   return [d.title || ep.title || b.fnHint?.title || '', d.authors?.[0] || ep.authors?.[0] || b.fnHint?.author || ''].filter(Boolean).join(' ')
 }
 
+/** Only Goodreads knows its ids and Kindle's: those it gave stay when another source has the same book. */
+function keepFoundIds(b) {
+  const p = b.primaryRecord
+  if (!p || titleSimilarity(p.title, b.draft.title, p.series) < 0.85) return
+  for (const k of ['goodreads', 'amazon']) b.draft.identifiers[k] ||= p.identifiers[k]
+  b.draft.publisher ||= p.publisher
+}
+
 /** A search's results taken into the book as a fetch's are: its sources' tabs, its covers first, and its best match in the form. */
 function mergeResult(b, r) {
   for (const [s, list] of Object.entries(r.bySource)) b.bySource[s] = list
@@ -439,9 +451,7 @@ function mergeResult(b, r) {
     b.activeSource = r.primarySource
     b.activeCandidateIdx = 0
     b.draft = draftFromCandidate(r.primary, b.epub)
-    // a backup source's match keeps the Goodreads and Kindle ids found before
-    b.draft.identifiers.goodreads ||= b.primaryRecord?.identifiers?.goodreads || ''
-    b.draft.identifiers.amazon ||= b.primaryRecord?.identifiers?.amazon || ''
+    keepFoundIds(b)
     b.status = 'ready'
     b.error = null
     b.warnings = r.warnings
@@ -479,9 +489,19 @@ async function searchBook(b, text, source) {
 
 // ------------------------------------------------------------------ Apply to EPUBs
 
+/** What Apply does with a book: its draft is written when `ready`, only its file cleaned when `pending`. One that failed is tried again as it was. */
+const stage = (b) => (b.status === 'error' ? b.failed : b.status)
+
+/** A book applied before, or that failed, can be applied again once something about it changed. */
+function reopen(b) {
+  if (!b.epub || !['applied', 'error'].includes(b.status)) return
+  b.status = 'ready'
+  updateControls()
+}
+
 function applicableBooks() {
   const touches = polishTouchesFile()
-  return state.books.filter((b) => b.draft && (b.status === 'ready' || (touches && b.status === 'pending')))
+  return state.books.filter((b) => b.draft && (stage(b) === 'ready' || (touches && stage(b) === 'pending')))
 }
 
 async function applySelected() {
@@ -489,7 +509,7 @@ async function applySelected() {
   if (!list.length || state.busy) return
 
   const touches = polishTouchesFile()
-  const onlyPending = list.every((b) => b.status === 'pending')
+  const onlyPending = list.every((b) => stage(b) === 'pending')
   const warnCount = list.filter((b) => b.warnings.some((w) => w.level === 'warn' || w.level === 'error')).length
   const warnNote = warnCount ? ` (${warnCount} with warnings)` : ''
   const body = !touches
@@ -506,14 +526,16 @@ async function applySelected() {
   run.stopped = false
   setBusy('apply', `${touches ? 'Updating and polishing' : 'Updating'} ${list.length} book${list.length === 1 ? '' : 's'}…`, 0, list.length)
   const totals = { ok: 0, failed: 0, saved: 0, upgraded: 0, fonts: 0, jackets: 0, notes: 0 }
+  const settings = structuredClone(state.settings)
   let done = 0
   try {
     for (const b of list) {
       if (run.stopped) break
+      if (!state.books.includes(b)) continue
       setBusy('apply', `${touches ? 'Polishing' : 'Updating'} ${b.draft?.title || b.name} (${done + 1}/${list.length})`, done, list.length)
-      const fetched = b.status !== 'pending'
-      const coverUrl = !fetched || b.keepCover ? '' : b.selectedCoverUrl || ''
-      const r = await applyBook(b, { draft: fetched ? b.draft : null, coverUrl }, state.settings)
+      const was = stage(b)
+      const coverUrl = was === 'pending' || b.keepCover ? '' : b.selectedCoverUrl || ''
+      const r = await applyBook(b, { draft: was === 'pending' ? null : b.draft, coverUrl }, settings)
       done++
       b.applyNotes = r.notes
       if (r.notes.length) totals.notes++
@@ -531,6 +553,7 @@ async function applySelected() {
       } else {
         totals.failed++
         b.status = 'error'
+        b.failed = was
         b.error = r.error
       }
       setBusy('apply', `Applied ${done}/${list.length}`, done, list.length)
@@ -556,12 +579,16 @@ async function applySelected() {
 
 // ------------------------------------------------------------------ UI state & rendering
 
+// what waits for the run at work to end
+const idle = []
+
 function setBusy(kind, text = '', done = 0, total = 0) {
   state.busy = kind
   const bar = $('working-bar')
   if (!kind) {
     bar.hidden = true
     updateControls()
+    for (const go of idle.splice(0)) go()
     return
   }
   bar.hidden = false
@@ -623,7 +650,7 @@ function updateControls() {
 
   const eligible = applicableBooks()
   const touches = polishTouchesFile()
-  const onlyPending = eligible.length > 0 && eligible.every((b) => b.status === 'pending')
+  const onlyPending = eligible.length > 0 && eligible.every((b) => stage(b) === 'pending')
   const applyBtn = $('btn-apply')
   applyBtn.disabled = !eligible.length || !!state.busy
   applyBtn.textContent = eligible.length
@@ -779,12 +806,10 @@ function switchSource(b, sourceKey, candIdx = 0) {
     const c = (b.bySource?.[sourceKey] || [])[candIdx]
     if (c) {
       b.draft = draftFromCandidate(c, b.epub)
-      // Preserve Goodreads/Kindle IDs and publisher if switching to a backup source that lacks them
-      if (!b.draft.identifiers.goodreads && b.primaryRecord?.identifiers?.goodreads) b.draft.identifiers.goodreads = b.primaryRecord.identifiers.goodreads
-      if (!b.draft.identifiers.amazon && b.primaryRecord?.identifiers?.amazon) b.draft.identifiers.amazon = b.primaryRecord.identifiers.amazon
-      if (!b.draft.publisher && b.primaryRecord?.publisher) b.draft.publisher = b.primaryRecord.publisher
+      keepFoundIds(b)
     }
   }
+  reopen(b)
   renderList()
   renderDetail()
 }
@@ -804,7 +829,7 @@ function renderDetail() {
   const warnBadge = (f) => {
     const ws = fieldWarns(f)
     if (!ws.length) return ''
-    return `<svg class="warn-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" title="${esc(ws.map((w) => w.message).join(' '))}"><path d="M12 9v4"/><path d="M12 17h.01"/><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/></svg>`
+    return `<svg class="warn-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><title>${esc(ws.map((w) => w.message).join(' '))}</title><path d="M12 9v4"/><path d="M12 17h.01"/><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/></svg>`
   }
   const diffDot = (changed) => (changed ? '<span class="diff-dot" title="Changed from EPUB"></span>' : '')
 
@@ -1036,6 +1061,7 @@ function renderDetail() {
   })
   pane.querySelector('#chk-keep-cover')?.addEventListener('change', (e) => {
     b.keepCover = e.target.checked
+    reopen(b)
     renderList()
     renderDetail()
   })
@@ -1045,6 +1071,7 @@ function renderDetail() {
       if (!cov) return
       b.keepCover = false
       b.selectedCoverUrl = cov.url
+      reopen(b)
       renderList()
       renderDetail()
     })
@@ -1059,7 +1086,7 @@ function renderDetail() {
   })
   pane.querySelectorAll('[data-set-date]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      b.draft.published = btn.dataset.setDate
+      ensureDraft().published = btn.dataset.setDate
       renderDetail()
     })
   })
@@ -1079,6 +1106,7 @@ function renderDetail() {
   // Editable metadata bindings
   const ensureDraft = () => {
     if (!b.draft) b.draft = draftFromEpub(ep)
+    reopen(b)
     if (b.status === 'pending' || b.status === 'unmatched') {
       b.status = 'ready'
       updateControls()
@@ -1097,7 +1125,7 @@ function renderDetail() {
   }
   onEdit('ed-title', (dr, v) => { dr.title = v; renderList() })
   onEdit('ed-authors', (dr, v) => {
-    dr.authors = v.split(',').map((x) => x.trim()).filter(Boolean)
+    dr.authors = splitAuthors(v)
     renderList()
   })
   onEdit('ed-series', (dr, v) => { dr.series = v; renderList() })
@@ -1210,6 +1238,7 @@ $('btn-refetch-one').addEventListener('click', () => {
 $('btn-apply').addEventListener('click', applySelected)
 $('btn-stop').addEventListener('click', () => {
   run.stopped = true
+  $('working-text').textContent = 'Stopping'
 })
 
 $('filter-seg').querySelectorAll('button').forEach((btn) => {
@@ -1232,14 +1261,10 @@ addEventListener('keydown', (e) => {
   if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
     e.preventDefault()
     const idx = shown.findIndex((b) => b.id === state.activeId)
-    const next = idx < 0 ? 0 : Math.max(0, Math.min(shown.length - 1, idx + (e.key === 'ArrowDown' ? 1 : -1)))
-    state.activeId = shown[next].id
-    state.searchQuery = null
-    state.searchedFor = ''
-    state.showSeriesDrawer = false
-    renderList()
-    renderDetail()
-    updateControls()
+    const next = shown[idx < 0 ? 0 : idx + (e.key === 'ArrowDown' ? 1 : -1)]
+    if (!next) return
+    openBook(next.id)
+    $('book-list').querySelector('.selected').scrollIntoView({ block: 'nearest' })
   }
 })
 
