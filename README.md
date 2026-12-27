@@ -75,7 +75,7 @@ Every plugin runs inside Curio's sandboxed `plugin://` runtime with only the per
 |---|---|---|
 | `curio-book-metadata` | `metadata.read`, `metadata.write`, `files.read`, `files.write`, `ui`, `network` | Goodreads, Apple Books, Open Library, Google Books, Amazon covers |
 | `curio-ai-generated` | `library.read`, `files.read`, `files.write`, `metadata.write`, `network`, `cookies`, `ui` | `civitai.com`, `civitai.red`, `civitai.green` |
-| `curio-downloader` | `library.read`, `files.write`, `metadata.write`, `exec`, `cookies` | Runs system `yt-dlp` / `gallery-dl` |
+| `curio-downloader` | `library.read`, `files.write`, `exec`, `cookies` | Runs system `yt-dlp` / `gallery-dl` |
 
 Review or restrict any permission per library by expanding the plugin row in **Settings › Plugins**.
 

@@ -6,7 +6,7 @@
   "author": "Curio",
   "icon": "world-download",
   "description": "Downloads videos, audio and image galleries directly into Curio using yt-dlp and gallery-dl.",
-  "permissions": ["library.read", "files.write", "metadata.write", "exec", "cookies"],
+  "permissions": ["library.read", "files.write", "exec", "cookies"],
   "tools": ["yt-dlp", "gallery-dl", "ffmpeg"],
   "fields": [
     { "key": "artist", "label": "Artist", "type": "text", "widget": "row" }
@@ -165,7 +165,9 @@
         "flickr.com",
         "imgur.com",
         "kemono.su",
+        "kemono.cr",
         "coomer.su",
+        "coomer.st",
         "furaffinity.net",
         "cara.app",
         "unsplash.com",

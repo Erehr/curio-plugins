@@ -7,6 +7,9 @@ const waiters = new Map()
 const LOG_LIMIT = 8192
 // a day, the longest Curio lets a program run: a large download at a limited speed takes hours
 const RUN_SECONDS = 86400
+// the tools' own Windows builds write to a pipe in the system's code page, whatever Python's variables say
+const YTDLP_TEXT = ['--no-color', '--encoding', 'utf-8']
+const GALLERY_TEXT = ['-o', 'output.stdout.encoding=utf-8', '-o', 'output.stderr.encoding=utf-8']
 const CHROMIUM_BROWSERS = new Set(['chrome', 'edge', 'vivaldi', 'brave', 'opera'])
 const MIXED_VIDEO_HOSTS = /(?:^|\.)(?:reddit\.com|redd\.it|twitter\.com|x\.com|instagram\.com|bsky\.app|tumblr\.com)$/i
 
@@ -40,26 +43,25 @@ function parseExtraArgs(raw) {
   const out = []
   const s = String(raw || '').trim()
   if (!s) return out
-  let cur = ''
+  let cur = null
   let quote = null
   for (let i = 0; i < s.length; i++) {
     const ch = s[i]
     if (quote) {
       if (ch === quote) quote = null
-      else if (ch === '\\' && quote === '"' && i + 1 < s.length) cur += s[++i]
+      else if (ch === '\\' && quote === '"' && s[i + 1] === '"') cur += s[++i]
       else cur += ch
     } else if (ch === '"' || ch === "'") {
       quote = ch
+      cur ??= ''
     } else if (/\s/.test(ch)) {
-      if (cur) {
-        out.push(cur)
-        cur = ''
-      }
+      if (cur !== null) out.push(cur)
+      cur = null
     } else {
-      cur += ch
+      cur = (cur ?? '') + ch
     }
   }
-  if (cur) out.push(cur)
+  if (cur !== null) out.push(cur)
   return out
 }
 
@@ -146,19 +148,20 @@ function browserLabel(b) {
 function describeError(rawError, log, cookiesBrowser, useExtCookies) {
   const cleanError = stripAnsi(rawError).trim()
   const combined = `${cleanError}\n${log || ''}`
-  if (cookiesBrowser && CHROMIUM_BROWSERS.has(cookiesBrowser) && /Permission denied|Could not copy|App-Bound|DPAPI|failed to decrypt/i.test(combined)) {
+  if (/Windows/.test(navigator.userAgent) && CHROMIUM_BROWSERS.has(cookiesBrowser) && /Permission denied|Could not copy|App-Bound|DPAPI|failed to decrypt/i.test(combined)) {
     return t('downloader.error.browserCookies', { browser: browserLabel(cookiesBrowser) })
   }
   if (/\[Reddit\].*Account authentication is required/i.test(combined)) {
     if (useExtCookies) return t('downloader.error.redditCookies')
     return t('downloader.error.redditLogin')
   }
+  if (/unrecognized arguments: .*--Print/.test(combined)) return t('downloader.error.oldGalleryDl')
   return cleanError || t('downloader.error.failed')
 }
 
 /** Subtitle files as companions of their video: plain English under the video's own name, where Curio's player looks, the others with their language. */
 function subtitleCompanions(folder, subs) {
-  const files = (Array.isArray(subs) ? subs : []).filter((s) => typeof s === 'string').map((s) => ({ path: resolvePath(folder, s), m: s.match(/\.([A-Za-z0-9-]+)\.(vtt|srt)$/i) })).filter((f) => f.path && f.m)
+  const files = (Array.isArray(subs) ? subs : []).filter((s) => typeof s === 'string').map((s) => ({ path: resolvePath(folder, s), m: s.match(/\.([\w-]+)\.(vtt|srt)$/i) })).filter((f) => f.path && f.m)
   const first = files.find((f) => f.m[1].toLowerCase() === 'en') || files[0]
   return files.map((f) => ({ path: f.path, role: 'subtitles', suffix: f === first ? `.${f.m[2].toLowerCase()}` : `.${f.m[1]}.${f.m[2].toLowerCase()}` }))
 }
@@ -193,7 +196,8 @@ function inspectYouTubeUrl(raw) {
     else if (/^\/(?:shorts|live|embed)\//.test(u.pathname)) videoId = u.pathname.split('/').filter(Boolean)[1] || null
     const list = u.searchParams.get('list') || ''
     const startRadio = u.searchParams.get('start_radio') === '1'
-    const isAutoMix = !!list && (startRadio || /^RD/i.test(list))
+    // YouTube Music names its own playlists RD too, but only a mix starts from a video
+    const isAutoMix = !!videoId && !!list && (startRadio || /^RD/i.test(list))
     const isPlaylistPage = u.pathname === '/playlist' && !!list && !isAutoMix
     const isRealPlaylist = isPlaylistPage || (!!list && !isAutoMix)
     const isChannel = !videoId && /^\/(?:@[^/]+|channel\/[^/]+|c\/[^/]+|user\/[^/]+)(?:\/(?:videos|shorts|streams|live|featured|podcasts|releases)?)?\/?$/i.test(u.pathname)
@@ -246,13 +250,15 @@ function formatDuration(sec) {
   return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${String(rem).padStart(2, '0')}` : `${m}:${String(rem).padStart(2, '0')}`
 }
 
+const NOBODY = /^(?:NA|\[deleted\])?$/
+
 function pickArtist(...candidates) {
   for (const c of candidates) {
     if (typeof c === 'string') {
       const s = c.trim()
-      if (s && s !== 'NA') return s
+      if (!NOBODY.test(s)) return s
     } else if (Array.isArray(c)) {
-      const parts = c.map((x) => (typeof x === 'string' ? x.trim() : '')).filter((s) => s && s !== 'NA')
+      const parts = c.map((x) => (typeof x === 'string' ? x.trim() : '')).filter((s) => !NOBODY.test(s))
       if (parts.length) return parts.join(', ')
     } else if (c && typeof c === 'object') {
       const s = pickArtist(c.name, c.nick, c.username, c.handle, c.account, c.displayName, c.full_name)
@@ -284,7 +290,7 @@ async function tryExpandPlaylist(data, cfg, yt, state, useExtCookies) {
   const args = [
     '--flat-playlist',
     '--no-warnings',
-    '--no-color',
+    ...YTDLP_TEXT,
     '--print',
     'CURIO_ENTRY:{"id":%(id|null)j,"url":%(url|null)j,"webpage_url":%(webpage_url|null)j,"title":%(title|null)j,"duration":%(duration|null)j,"uploader":%(uploader|null)j,"channel":%(channel|null)j,"playlist_uploader":%(playlist_uploader|null)j,"playlist_channel":%(playlist_channel|null)j,"thumbnail":%(thumbnail|null)j}',
   ]
@@ -292,7 +298,7 @@ async function tryExpandPlaylist(data, cfg, yt, state, useExtCookies) {
   if (useExtCookies) args.push('--cookies', '{cookies}')
   else if (cookiesBrowser) args.push('--cookies-from-browser', cookiesBrowser)
   if (data.referer) args.push('--referer', data.referer)
-  args.push(url)
+  args.push(...parseExtraArgs(cfg.extraArgs), url)
 
   await curio.download.progress({ id, text: t('downloader.state.playlist') })
   if (state.cancelled) return true
@@ -351,7 +357,7 @@ async function tryExpandPlaylist(data, cfg, yt, state, useExtCookies) {
     })
     if (entries.length >= EXPAND_LIMIT) break
   }
-  if (entries.length <= 1) return false
+  if (!entries.length) return false
 
   await curio.download.expand({ id, entries, ready: !!data.probe })
   return true
@@ -375,7 +381,7 @@ async function probeYtDlpSingle(data, cfg, yt, state, useExtCookies, audioOnly, 
     '--skip-download',
     '--no-playlist',
     '--no-warnings',
-    '--no-color',
+    ...YTDLP_TEXT,
     '--print',
     'CURIO_PROBE:{"title":%(title|null)j,"thumbnail":%(thumbnail|null)j,"duration":%(duration|null)j,"uploader":%(uploader|null)j,"channel":%(channel|null)j,"height":%(height|null)j,"filesize":%(filesize|null)j,"filesize_approx":%(filesize_approx|null)j,"ext":%(ext|null)j,"id":%(id|null)j,"rf0":%(requested_formats.0.filesize|null)j,"rf0a":%(requested_formats.0.filesize_approx|null)j,"rf1":%(requested_formats.1.filesize|null)j,"rf1a":%(requested_formats.1.filesize_approx|null)j}',
   ]
@@ -392,7 +398,7 @@ async function probeYtDlpSingle(data, cfg, yt, state, useExtCookies, audioOnly, 
   if (useExtCookies) args.push('--cookies', '{cookies}')
   else if (cookiesBrowser) args.push('--cookies-from-browser', cookiesBrowser)
   if (data.referer) args.push('--referer', data.referer)
-  args.push(targetUrl)
+  args.push(...parseExtraArgs(cfg.extraArgs), targetUrl)
 
   await curio.download.progress({ id, text: t('downloader.state.info') })
   if (state.cancelled) return { ok: true }
@@ -485,11 +491,15 @@ async function runYtDlp(data, settings, state, fallbackFrom = null) {
   }
   const args = [
     '--newline',
-    '--no-color',
+    ...YTDLP_TEXT,
     '--progress',
     '--continue',
     '--no-overwrites',
-    '-o', '%(title).180B [%(id)s].%(ext)s',
+    // yt-dlp's own config may name another folder or an archive
+    '-P', '.',
+    '--no-download-archive',
+    // short, as Windows allows 260 characters with the folder; Curio takes the title below
+    '-o', '%(title).60B [%(id).80B].%(ext)s',
     '--progress-template', 'download:CURIO_PROG:{"done":%(progress.downloaded_bytes|null)j,"total":%(progress.total_bytes|null)j,"est":%(progress.total_bytes_estimate|null)j,"speed":%(progress._speed_str|null)j,"title":%(info.title|null)j}',
     '--print', 'before_dl:CURIO_META:{"title":%(title|null)j,"thumbnail":%(thumbnail|null)j}',
     '--print', 'after_move:CURIO_FILE:{"path":%(filepath|null)j,"title":%(title|null)j,"url":%(webpage_url|null)j,"artist":%(artist|null)j,"creator":%(creator|null)j,"channel":%(channel|null)j,"uploader":%(uploader|null)j,"subs":%(requested_subtitles.:.filepath|null)j}',
@@ -515,7 +525,7 @@ async function runYtDlp(data, settings, state, fallbackFrom = null) {
       args.push('-f', 'bestvideo[ext=mp4]+bestaudio[ext=m4a]/bestvideo+bestaudio/best')
     }
     if (codecSort) args.push('-S', codecSort)
-    if (['mp4', 'mkv', 'webm'].includes(container)) args.push('--merge-output-format', container)
+    if (['mp4', 'mkv', 'webm'].includes(container)) args.push('--merge-output-format', container === 'webm' ? 'webm/mkv' : container)
     if (ffmpegPath) args.push('--add-metadata')
   }
 
@@ -594,10 +604,8 @@ async function runYtDlp(data, settings, state, fallbackFrom = null) {
         const p = JSON.parse(trimmed.slice('CURIO_PROG:'.length))
         const done = parseNumber(p?.done)
         const total = parseNumber(p?.total) ?? parseNumber(p?.est)
-        const speed = typeof p?.speed === 'string' && p.speed.trim() && p.speed !== 'NA' ? p.speed.trim() : ''
+        const text = /\d/.test(p?.speed) ? p.speed.trim() : ''
         const title = typeof p?.title === 'string' && p.title.trim() ? p.title.trim() : undefined
-        const pct = done != null && total ? `${Math.min(100, Math.round((done / total) * 100))}%` : ''
-        const text = [pct, speed].filter(Boolean).join(' · ')
         const payload = { id }
         if (done != null) payload.done = done
         if (total != null) payload.total = total
@@ -655,7 +663,7 @@ async function runYtDlp(data, settings, state, fallbackFrom = null) {
   if (finished.state !== 'done' && !seenFiles.size) {
     const combinedRaw = finished.error || ''
     // If yt-dlp only ran as a fallback on a non-video post, keep gallery-dl's original error when yt-dlp merely says no video exists.
-    const useOriginal = fallbackFrom && /No video formats found|Unsupported URL/i.test(`${combinedRaw}\n${log}`)
+    const useOriginal = fallbackFrom && /\bno (?:video|media)\b|Unsupported URL/i.test(`${combinedRaw}\n${log}`)
     const err = useOriginal
       ? fallbackFrom.error
       : describeError(combinedRaw || t('downloader.error.toolFailed', { tool: 'yt-dlp' }), log, useExtCookies ? '' : cookieBrowserOf(cfg), useExtCookies)
@@ -698,8 +706,11 @@ async function runGalleryDl(data, settings, state) {
 
   const args = [
     '-d', '.',
+    ...GALLERY_TEXT,
+    // a try after a failed one leaves out what was added
+    '--download-archive', 'done.sqlite3',
     '-o', 'extractor.ytdl.enabled=true',
-    '--Print', 'after:CURIO_GDL:{{"path":{_path!j},"artist":{artist|tags_artist|author[name]|author[nick]|author[username]|author[handle]|author|user[name]|user[username]|user[account]|user|uploader|username|creator|account|blog_name!j}}}',
+    '--Print', 'after:CURIO_GDL:{{"path":{_path!j},"artist":{artist|tags_artist|author[name]|author[nick]|author[username]|author[handle]|author|user[name]|user[username]|user[account]|username|user|uploader|creator|account|blog_name!j}}}',
   ]
 
   if (cfg.sleepRequest && /^\d+(?:\.\d+)?$/.test(String(cfg.sleepRequest))) args.push('--sleep-request', String(cfg.sleepRequest))
@@ -723,7 +734,8 @@ async function runGalleryDl(data, settings, state) {
   }
 
   const seenFiles = new Set()
-  const pendingPaths = new Set()
+  // paths without metadata, true for one gallery-dl skipped
+  const pendingPaths = new Map()
   const retryEntries = []
   let importChain = Promise.resolve()
   let imported = 0
@@ -739,21 +751,23 @@ async function runGalleryDl(data, settings, state) {
         if (res?.ids?.length || res?.duplicates?.length) imported++
         for (const err of res?.errors || []) log = appendLog(log, String(err))
       } catch {
-        retryEntries.push(entry)
+        // skipped as an earlier try added it, unless the file is still there
+        if (entry.skipped) seenFiles.delete(entry.path)
+        else retryEntries.push(entry)
       }
     })
   }
 
-  const acceptFile = (fullPath, artist, emitProgress) => {
+  const acceptFile = (fullPath, artist, emitProgress, skipped = false) => {
     if (!fullPath || seenFiles.has(fullPath)) return
-    pendingPaths.delete(fullPath)
     seenFiles.add(fullPath)
-    enqueueImport({ path: fullPath, artist })
+    enqueueImport({ path: fullPath, artist, skipped })
     if (emitProgress) {
       const now = Date.now()
       if (now - lastProgressAt >= 200 || seenFiles.size === 1) {
         lastProgressAt = now
-        report(state, { id, done: seenFiles.size, text: t('downloader.state.downloaded', { count: seenFiles.size.toLocaleString() }) })
+        // files are counted here, and a fetched size is in bytes
+        report(state, { id, done: seenFiles.size, total: 0, text: t('downloader.state.downloaded', { count: seenFiles.size.toLocaleString() }) })
       }
     }
   }
@@ -775,14 +789,15 @@ async function runGalleryDl(data, settings, state) {
       log = appendLog(log, trimmed)
       return
     }
-    const raw = trimmed.startsWith('# ') ? trimmed.slice(2).trim() : trimmed
+    const skipped = trimmed.startsWith('# ')
+    const raw = skipped ? trimmed.slice(2).trim() : trimmed
     if (!raw || /^[a-z]+:\/\//i.test(raw)) {
       log = appendLog(log, trimmed)
       return
     }
     const fullPath = resolvePath(run.folder, raw)
     // Hold bare path lines until `after:CURIO_GDL:` delivers artist metadata; any path without an `after:` event is imported on exit.
-    if (fullPath && !seenFiles.has(fullPath)) pendingPaths.add(fullPath)
+    if (fullPath && !seenFiles.has(fullPath)) pendingPaths.set(fullPath, skipped)
   }
 
   const finished = await waitForJob(run.job, (pipe, line) => {
@@ -796,7 +811,7 @@ async function runGalleryDl(data, settings, state) {
   if (state.cancelled || finished.state === 'cancelled') return
 
   for (const line of String(finished.result?.stdout || '').split(/\r?\n/)) collectLine(line, false)
-  for (const fullPath of pendingPaths) acceptFile(fullPath, null, false)
+  for (const [fullPath, skipped] of pendingPaths) acceptFile(fullPath, null, false, skipped)
   if (!sawStderr && finished.result?.stderr) {
     for (const line of String(finished.result.stderr).split(/\r?\n/)) {
       if (line.trim()) log = appendLog(log, line.trim())
@@ -815,6 +830,7 @@ async function runGalleryDl(data, settings, state) {
     }
   }
 
+  if (!seenFiles.size && pendingPaths.size && finished.state === 'done') return curio.download.finish({ id })
   if (!seenFiles.size) {
     const gdlErr = describeError(finished.error || t('downloader.error.noFiles', { tool: 'gallery-dl' }), log, useExtCookies ? '' : cookieBrowserOf(cfg), useExtCookies)
     // Social posts on Reddit/X/Bluesky/Instagram often contain videos where yt-dlp succeeds even when gallery-dl is blocked or skips them.
@@ -843,10 +859,12 @@ curio.on('plugin.download', async ({ data }) => {
     if (handler === 'gallery-dl') await runGalleryDl(data, settings, state)
     else await runYtDlp(data, settings, state)
   } catch (e) {
+    if (state.job) curio.job.cancel({ job: state.job }).catch(() => {})
     if (!state.cancelled) {
       await curio.download.finish({ id, error: e?.message || String(e) }).catch(() => {})
     }
   } finally {
-    active.delete(id)
+    // tried again already, it is the new try's
+    if (active.get(id) === state) active.delete(id)
   }
 })

@@ -16,6 +16,7 @@
       "playlistPartly": "Only {count} entry of the playlist was read, so none were added. {reason} | Only {count} entries of the playlist were read, so none were added. {reason}",
       "toolFailed": "{tool} failed",
       "noInfo": "Could not fetch video info",
+      "oldGalleryDl": "This gallery-dl is too old. Install version 1.30 or later.",
       "noFiles": "{tool} finished without producing any files",
       "noImport": "Could not import downloaded files",
       "browserCookies": "Could not read {browser} cookies on Windows (Chromium locks and App-Bound-encrypts its cookie database). Switch Browser cookies to \"From extension\" and send via Send to Curio, or use Firefox.",

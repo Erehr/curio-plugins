@@ -8,7 +8,7 @@ Install the tools to use and make sure Curio detects them in **Settings › Plug
 
 - **yt-dlp** for video and audio sites (YouTube, Vimeo, Twitch, TikTok, Facebook, RedNote, SoundCloud, Bandcamp, Bilibili, Streamable and more).
 - **FFmpeg** (optional, recommended for `yt-dlp` when merging high-resolution video and audio streams or converting audio formats).
-- **gallery-dl** for image galleries and social sites (Pixiv, X/Twitter, Instagram, ArtStation, DeviantArt, Danbooru, Gelbooru, Tumblr, Pinterest, Bluesky, Reddit and more).
+- **gallery-dl** 1.30 or later for image galleries and social sites (Pixiv, X/Twitter, Instagram, ArtStation, DeviantArt, Danbooru, Gelbooru, Tumblr, Pinterest, Bluesky, Reddit and more).
 
 No separate binaries or runtimes are bundled: this plugin is pure HTML and JavaScript running inside Curio's cross-platform plugin runtime on Windows, macOS and Linux.
 
@@ -21,10 +21,10 @@ No separate binaries or runtimes are bundled: this plugin is pure HTML and JavaS
 ## Usage
 
 - Paste or drop links into the **Downloads** window, drop links onto Curio or send links from **Send to Curio**.
-- **Automatic** mode routes popular video, audio and gallery domains automatically while leaving regular web pages as bookmarks. To download from any other site supported by `yt-dlp` or `gallery-dl`, pick the tool directly under **Download with**.
+- **Plugin** under **Download with** routes popular video, audio and gallery domains automatically while leaving regular web pages as bookmarks.
 - **Playlists and mixes:** real playlists split into separate rows in the **Downloads** window with individual progress, immediate per-video import and per-item retry. YouTube auto-generated Mix/Radio links (`list=RD...` / `start_radio=1`) stay single-video downloads.
 - **Audio cover art:** selecting `Audio only` or an audio format (`MP3`, `M4A`, `Opus`) embeds the video cover image directly into the audio file when FFmpeg is installed.
 - **Artist metadata:** downloaded videos, audio and gallery items populate Curio's **Artist** field from the channel, uploader or gallery creator, and `yt-dlp` also embeds container metadata into downloaded video and audio files when FFmpeg is installed.
-- Pick **Save as URL only** in **Download with** to keep a link as a `.url` bookmark instead of downloading it.
+- Pick **URL** under **Download with** to keep a link as a `.url` bookmark instead of downloading it.
 - **Authenticated sites:** turn on *Send the site's cookies with a download* in **Send to Curio** (and keep the plugin's `cookies` permission granted in **Settings › Plugins**) to pass the current browser session directly to `yt-dlp` or `gallery-dl` via a temporary cookie jar, or select a browser under **Browser cookies** for URLs pasted manually.
 - Closing the **Downloads** window keeps active downloads running in the background.
