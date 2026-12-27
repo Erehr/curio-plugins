@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Photo editor</title>
+  <link rel="stylesheet" href="/curio/ui/curio.css">
+  <link rel="stylesheet" href="app.css">
+  <script src="/curio/ui/curio.js"></script>
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <div class="editor" id="editor">
+    <div class="drop-overlay" id="drop" hidden>Drop a picture to edit it</div>
+    <nav class="rail" id="rail" role="tablist" aria-label="Tools" aria-orientation="vertical"></nav>
+    <main class="middle">
+      <div class="bar-top">
+        <button type="button" class="icon-btn" id="undo"></button>
+        <button type="button" class="icon-btn" id="redo"></button>
+        <span class="name" id="name"></span>
+        <div class="seg" id="mode" role="group" aria-label="Comparison">
+          <button type="button" class="seg-btn" data-mode="edited">Edited</button>
+          <button type="button" class="seg-btn" data-mode="slider">Slider</button>
+          <button type="button" class="seg-btn" data-mode="side">Side by side</button>
+        </div>
+        <button type="button" class="icon-btn" id="original"></button>
+        <button type="button" class="icon-btn" id="zoom"></button>
+      </div>
+      <div class="stage" id="stage"></div>
+    </main>
+    <aside class="panel" id="panel"></aside>
+  </div>
+</body>
+</html>
