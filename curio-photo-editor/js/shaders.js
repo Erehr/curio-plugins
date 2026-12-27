@@ -188,7 +188,7 @@ float noise(vec2 p) {
   return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y) * 2.0 - 1.0;
 }
 
-/** Evens out what differs little from its neighbors: color noise more widely than that of light. */
+/** Evens out what differs little from its neighbors: color noise more widely than that of light. A view in small does so less, as making it smaller has already. */
 vec3 quiet(vec2 p, vec3 c, float l) {
   float reach = max(step1, 1.0) * 1.3;
   vec3 sum = c, colors = c / max(dot(c, LUMA), 1e-4);
@@ -206,8 +206,9 @@ vec3 quiet(vec2 p, vec3 c, float l) {
     colors += w * wide / max(dot(wide, LUMA), 1e-4);
     totalColor += w;
   }
-  light = mix(dot(c, LUMA), dot(sum / total, LUMA), min(quietLight * 1.6, 1.0));
-  return mix(c / max(dot(c, LUMA), 1e-4), colors / totalColor, min(quietColor * 1.4, 1.0)) * light;
+  float less = max(step1, 1.0);
+  light = mix(dot(c, LUMA), dot(sum / total, LUMA), min(quietLight * 1.6, 1.0) / less);
+  return mix(c / max(dot(c, LUMA), 1e-4), colors / totalColor, min(quietColor * 1.4, 1.0) / less) * light;
 }
 
 /** How far a pixel's stops are from those around it at a distance of about \`reach\`. */
@@ -265,7 +266,8 @@ void main() {
   vec2 place = (screen - origin) / zoom;
   if (place.x < 0.0 || place.y < 0.0 || place.x >= resultSize.x || place.y >= resultSize.y) discard;
   vec2 p = (toSource * vec3(place, 1.0)).xy;
-  if (p.x < 0.0 || p.y < 0.0 || p.x > sourceSize.x || p.y > sourceSize.y) discard;
+  // a straightened crop can reach over the edge by a pixel, as it is made of whole ones
+  if (p.x < -2.0 || p.y < -2.0 || p.x > sourceSize.x + 2.0 || p.y > sourceSize.y + 2.0) discard;
   vec4 drawn = at(p);
   vec3 c = drawn.rgb;
   float before = stops(c);
@@ -319,8 +321,9 @@ void main() {
   vec3 v = encode(c);
   if (grain != 0.0) {
     float l = dot(v, LUMA);
-    vec2 g = place / grainSize;
-    v += grain * 0.2 * (noise(g) * 0.65 + noise(g * 2.1 + 37.0) * 0.35) * (0.35 + 2.6 * l * (1.0 - l));
+    // the same for every part of an enlarged pixel, and weaker where one drawn covers several grains
+    vec2 g = (step1 < 1.0 ? floor(place) + 0.5 : place) / grainSize;
+    v += grain / max(step1 / max(grainSize, 1.0), 1.0) * 0.2 * (noise(g) * 0.65 + noise(g * 2.1 + 37.0) * 0.35) * (0.35 + 2.6 * l * (1.0 - l));
   }
   if (clipping) {
     if (max(v.r, max(v.g, v.b)) >= 0.998) v = vec3(1.0, 0.2, 0.15);

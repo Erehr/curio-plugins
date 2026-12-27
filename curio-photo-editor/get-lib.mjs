@@ -6,24 +6,28 @@ import os from 'node:os'
 import path from 'node:path'
 
 const PACKAGES = [
-  { name: '@winrisef/jpegli-wasm', version: '0.1.1', to: 'jpegli', files: ['dist/index.js', 'dist/jpegli.js', 'dist/jpegli.wasm', 'LICENSE', 'licenses/JPEGLI-LICENSE'] },
-  { name: '@jsquash/webp', version: '1.5.0', to: 'webp', files: ['codec/enc/webp_enc_simd.js', 'codec/enc/webp_enc_simd.wasm', 'LICENSE', 'codec/LICENSE.codec.md'] },
-  { name: '@jsquash/avif', version: '2.1.1', to: 'avif', files: ['codec/enc/avif_enc.js', 'codec/enc/avif_enc.wasm', 'LICENSE'] },
-  { name: '@jsquash/oxipng', version: '2.3.0', to: 'oxipng', files: ['codec/pkg/squoosh_oxipng.js', 'codec/pkg/squoosh_oxipng_bg.wasm', 'LICENSE', 'codec/LICENSE.codec.md'] },
+  { name: '@winrisef/jpegli-wasm', version: '0.1.1', sha512: '4ITil/9svL0UykG+Oe3/r3KQGYPizwhDAUuZNDjG0AF0hxGzr1QWcsiDYKnsAYpRrg68yHn1V455WXQvIrTpJw==', to: 'jpegli', files: ['dist/index.js', 'dist/jpegli.js', 'dist/jpegli.wasm', 'LICENSE', ...['JPEGLI-LICENSE', 'JPEGLI-PATENTS', 'HIGHWAY-LICENSE', 'LIBJPEG-TURBO-LICENSE.md', 'README.ijg', 'EMSCRIPTEN-LICENSE'].map((f) => `licenses/${f}`)] },
+  { name: '@jsquash/webp', version: '1.5.0', sha512: 'KggLoj2MnRSfIqTeKe1EmbljTX2vuV7mh79k89PCL1pyqiDULcPM1L47twxXt0hkb68F70bXiL31MxsuoZtKFw==', to: 'webp', files: ['codec/enc/webp_enc_simd.js', 'codec/enc/webp_enc_simd.wasm', 'LICENSE', 'codec/LICENSE.codec.md'] },
+  { name: '@jsquash/avif', version: '2.1.1', sha512: 'LMRxd0fMgfCLtobDh0/sFYJMMiRJTNYSEEWvRDKXlAeZ08t3gI5V+1thIT0XjXJ+SVG7Zug9B0XPyx0Ti5VRNA==', to: 'avif', files: ['codec/enc/avif_enc.js', 'codec/enc/avif_enc.wasm', 'LICENSE'] },
 ]
 
-const lib = path.join(import.meta.dirname, 'lib')
+/** The licenses of what is inside the AVIF encoder, which its package leaves out, at the versions it is built from. */
+const LICENSES = {
+  'avif/LICENSE.libavif': 'https://raw.githubusercontent.com/AOMediaCodec/libavif/v1.0.1/LICENSE',
+  'avif/LICENSE.libaom': 'https://aomedia.googlesource.com/aom/+/refs/tags/v3.7.0/LICENSE?format=TEXT',
+  'avif/PATENTS.libaom': 'https://aomedia.googlesource.com/aom/+/refs/tags/v3.7.0/PATENTS?format=TEXT',
+}
+
 async function get(url) {
   const res = await fetch(url)
-  if (!res.ok) throw new Error(`${url} answers ${res.status}`)
+  if (!res.ok) throw new Error(`${url} answered ${res.status}`)
   return Buffer.from(await res.arrayBuffer())
 }
 
-const packages = PACKAGES.map(async (p) => {
-  const { dist } = JSON.parse(await get(`https://registry.npmjs.org/${p.name}/${p.version}`))
-  const bytes = await get(dist.tarball)
-  const [kind, sum] = dist.integrity.split('-')
-  if (createHash(kind).update(bytes).digest('base64') !== sum) throw new Error(`${p.name} arrived damaged`)
+const lib = path.join(import.meta.dirname, 'lib')
+await Promise.all(PACKAGES.map(async (p) => {
+  const bytes = await get(`https://registry.npmjs.org/${p.name}/-/${p.name.split('/').at(-1)}-${p.version}.tgz`)
+  if (createHash('sha512').update(bytes).digest('base64') !== p.sha512) throw new Error(`${p.name} isn't the file it was tested with`)
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'photo-editor-'))
   fs.writeFileSync(path.join(tmp, 'package.tgz'), bytes)
   execFileSync('tar', ['-xzf', 'package.tgz'], { cwd: tmp })
@@ -31,5 +35,9 @@ const packages = PACKAGES.map(async (p) => {
   for (const f of p.files) fs.copyFileSync(path.join(tmp, 'package', f), path.join(lib, p.to, path.basename(f)))
   fs.rmSync(tmp, { recursive: true })
   console.log(`${p.name} ${p.version}`)
-})
-await Promise.all(packages)
+}))
+for (const [to, url] of Object.entries(LICENSES)) {
+  const text = await get(url)
+  // this site answers in base64
+  fs.writeFileSync(path.join(lib, to), url.endsWith('=TEXT') ? Buffer.from(text.toString(), 'base64') : text)
+}

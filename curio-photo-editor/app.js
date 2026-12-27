@@ -1,12 +1,13 @@
 import { applied, BUILT_IN } from './js/presets.js'
 import { curve, slider, wheel } from './js/controls.js'
-import { Cropper, fitsInside, largest, make, RATIOS, ratioOf, Stage } from './js/stage.js'
-import { Engine } from './js/engine.js'
+import { Cropper, fitsInside, largest, make, nearest, RATIOS, ratioOf, Stage } from './js/stage.js'
+import { Engine, fillUnseen } from './js/engine.js'
 import { Histogram } from './js/histogram.js'
 import { icon } from './js/icons.js'
 import { readMetadata, typeOf } from './js/metadata.js'
 import { isAnimated, LONGEST_SIDE, pixels, seeThrough, TURNS, turnsItself } from './js/picture.js'
 import { changedIn, CHANNELS, clean, COLORS, copy, defaults, neutral, resetPart, same, SLIDERS, untouched, WHEELS, WHOLE } from './js/settings.js'
+import { startWorker } from './js/start-worker.js'
 
 const curio = Curio.connect()
 const $ = (id) => document.getElementById(id)
@@ -16,6 +17,10 @@ const LOOK_SIDE = 220
 const STEPS_KEPT = 200
 /** What the file is saved as when it keeps its format, by the extension it has. Anything else becomes a JPG. */
 const KEEPS = { jpg: 'jpg', jpeg: 'jpg', jfif: 'jpg', jpe: 'jpg', png: 'png', apng: 'png', gif: 'png', bmp: 'png', webp: 'webp', avif: 'avif' }
+/** Read here but saved as a PNG, so such a file gets another extension. */
+const READ_ONLY = ['gif', 'bmp']
+/** The type a file with this extension can be saved as without getting another one, or nothing. */
+const writes = ({ ext }) => (READ_ONLY.includes(ext.toLowerCase()) ? null : KEEPS[ext.toLowerCase()])
 const FORMATS = [['same', 'Same as original'], ['jpg', 'JPG'], ['png', 'PNG'], ['webp', 'WebP'], ['avif', 'AVIF']]
 const SAVES = [['version', 'New version'], ['beside', 'New asset'], ['replace', 'Over the original']]
 const VERSION_SAVES = [['update', 'This version'], ['version', 'New version'], ['beside', 'New asset']]
@@ -25,30 +30,40 @@ let ownLooks = []
 /** The pictures the window was opened with, and which of them is shown. */
 let ids = []
 let current = 0
-/** The open picture: `{ id, ext, bytes, from, alpha, width, height, limited }` of the file its pixels come from, then the asset's `main` file, its `original` and the other `versions`, and `version` with the settings it was `saved` with when one of those is open. */
+/** The open picture: `{ id, ext, bytes, from, alpha, width, height, full }` of the file its pixels come from, where `full` is the size it has when it is too large to be edited in it, then the asset's `main` file, its `original` and the other `versions`, and `version` with the settings it was `saved` with when one of those is open. */
 let open = null
 let settings = defaults()
 let steps = [copy(settings)]
 let step = 0
 let histogram = null
 
-const engine = new Engine(document.createElement('canvas'))
-const stage = new Stage($('stage'))
-engine.canvas.remove()
-stage.canvas.replaceWith(engine.canvas)
-stage.canvas = engine.canvas
-
 /** The name of a file or asset without its extension, which most of Curio's names end in. */
 const stem = ({ name, ext }) => (name.toLowerCase().endsWith(`.${ext.toLowerCase()}`) ? name.slice(0, -ext.length - 1) : name)
 const complain = (e) => curio.ui.notify({ text: e.message || String(e), kind: 'error' }).catch(() => {})
+const sized = (w, h) => `${w} × ${h}`
+
+const stage = new Stage($('stage'))
+let engine
+try {
+  engine = new Engine(stage.canvas)
+} catch (e) {
+  complain(e)
+  throw e
+}
 
 // ---------------------------------------------------------------- reading
 
+// the last picture asked for, and the last that opened: nothing is saved between the two
 let opening = 0
+let opened = 0
 /** Opens an asset, or one of the versions grouped into it. A version made here opens as the picture it was made from, with its settings. */
 async function show(id, wanted = null, afresh = true) {
-  await keep()
   const mine = ++opening
+  saveButton.disabled = true
+  // a file is made from the picture that is open
+  await saving
+  await keep()
+  if (mine !== opening) return
   stage.say('')
   const slow = setTimeout(() => mine === opening && stage.say('Opening'), 250)
   try {
@@ -58,6 +73,7 @@ async function show(id, wanted = null, afresh = true) {
     const source = file.of ? files.find((f) => f.id === file.of) : file
     const picture = !afresh && open?.id === source.id ? null : await read(source)
     if (mine !== opening) return
+    opened = mine
     if (picture) {
       engine.load(picture.image)
       delete picture.image
@@ -77,6 +93,7 @@ async function show(id, wanted = null, afresh = true) {
     engine.unload()
     stage.close()
     $('name').textContent = ''
+    histogramView.show((histogram = null))
     pages[page].show()
     complain(e)
   } finally {
@@ -86,10 +103,14 @@ async function show(id, wanted = null, afresh = true) {
 }
 const named = () => ($('name').textContent = ids.length > 1 ? `${open.file}, ${current + 1} of ${ids.length}` : open.file)
 
+/** What is kept for a file: for one made here the settings it was saved with, the file it was made from and the asset's original, and for each the changes that were not saved. */
+const stateOf = ({ of, first, draft }, settings) => (of ? { settings, of, first, ...(draft && { draft }) } : draft ? { settings: draft } : null)
+
 /** The files of an asset that are versions of one picture: the main one and those grouped into it as versions. `of` is the file one was made from here, missing for the original and for a version from elsewhere. `draft` are changes that were not saved. */
 async function groupOf(id) {
   let it = await curio.item.get({ id })
   if (it.partOf) it = await curio.item.get({ id: it.partOf })
+  if (it.kind !== 'image') throw new Error('Only pictures can be edited')
   const all = [{ id: it.id, name: it.fileName ?? it.name, ext: it.ext }, ...(Array.isArray(it.parts) ? it.parts : []).filter((p) => p.role === 'version' && p.status === 'Available')]
   const kept = await curio.plugin.itemState.getMany({ ids: all.map((f) => f.id) }).catch(() => ({}))
   const made = (f) => {
@@ -97,10 +118,10 @@ async function groupOf(id) {
     return of && of !== f.id && all.some((x) => x.id === of && !kept[x.id]?.of) ? of : undefined
   }
   const files = all.map((f) => {
-    const { of, settings, draft } = kept[f.id] ?? {}
-    return made(f) ? { ...f, of, settings, draft } : { ...f, draft: of ? undefined : settings }
+    const { of, first, settings, draft } = kept[f.id] ?? {}
+    return made(f) ? { ...f, of, first, settings, draft } : { ...f, draft: of ? undefined : settings }
   })
-  const original = files.find((f) => files.some((x) => x.of === f.id)) ?? files.find((f) => !f.of)
+  const original = files.find((f) => files.some((x) => x.first === f.id)) ?? files.find((f) => files.some((x) => x.of === f.id)) ?? files.find((f) => !f.of)
   return { main: it.id, files, original }
 }
 const grouped = ({ main, files, original }) => ({ main, original, versions: files.filter((f) => f !== original).sort((a, b) => stem(a).localeCompare(stem(b), undefined, { numeric: true })) })
@@ -115,7 +136,9 @@ const fileAt = async (url) => {
 async function read(it) {
   let from = null
   let bytes = null
-  if (it.ext.toLowerCase() in KEEPS) {
+  // a HEIC is only read for its metadata, which it keeps as an AVIF does
+  const heic = /^hei[cf]$/i.test(it.ext)
+  if (it.ext.toLowerCase() in KEEPS || heic) {
     bytes = await fileAt((await curio.item.fileUrl({ id: it.id })).url)
     from = typeOf(bytes)
     if (from && isAnimated(bytes, from)) throw new Error('Animated pictures can\'t be edited')
@@ -126,8 +149,14 @@ async function read(it) {
   if (!type) throw new Error('This picture can\'t be read')
   const { orientation } = await readMetadata(shown, type)
   const turn = orientation in TURNS && !(await turnsItself(type)) ? orientation : 0
-  const { image } = await pixels(shown, type, engine.longest, turn)
-  return { image, ext: it.ext, bytes: limited ? null : bytes, from, limited, width: image.width, height: image.height, alpha: type !== 'jpg' && seeThrough(image) !== 'none' }
+  const { image, scaled } = await pixels(shown, type, engine.longest, turn)
+  const alpha = type !== 'jpg' && seeThrough(image) !== 'none'
+  if (alpha) fillUnseen(image)
+  const { width, height } = image
+  const real = limited || scaled ? await curio.item.get({ id: it.id }) : image
+  // the preview of a RAW lacks a few pixels at the edges
+  const full = Math.max(real.width, real.height) > 1.05 * Math.max(width, height) ? sized(real.width, real.height) : null
+  return { image, ext: it.ext, bytes: limited && !heic ? null : bytes, from: from ?? 'avif', width, height, full, alpha }
 }
 
 // ---------------------------------------------------------------- settings
@@ -185,18 +214,18 @@ function refresh() {
 let keeping = null
 function keepSoon() {
   clearTimeout(keeping)
-  keeping = setTimeout(keep, 500)
+  // hardly later, as nothing can be kept once the window closes
+  keeping = setTimeout(keep, 50)
 }
-/** Keeps the settings with the picture, so they are there when it is opened again. */
+/** Keeps the settings with the picture, so they are there when it is opened again. While it is saved this waits, as they may belong to another file then. */
 async function keep() {
-  if (!keeping || !open) return
+  if (!keeping || !open || saving) return
   clearTimeout(keeping)
   keeping = null
   const { version, original, saved } = open
   const file = version ?? original
   file.draft = same(settings, saved) ? undefined : copy(settings)
-  const value = file.of ? { settings: saved, of: file.of, ...(file.draft && { draft: file.draft }) } : file.draft ? { settings: file.draft } : null
-  await curio.plugin.itemState.set({ id: file.id, value }).catch(() => {})
+  await curio.plugin.itemState.set({ id: file.id, value: stateOf(file, saved) }).catch(() => {})
 }
 window.addEventListener('pagehide', keep)
 
@@ -399,16 +428,22 @@ const angleSlider = slider(cropPage, { name: 'Straighten', min: -45, max: 45, st
   // from the crop as it was before the drag, so that going back gives back what was cut off
   straightening ??= { ...settings.crop }
   const from = straightening
+  const inside = (c) => fitsInside(c, open.width, open.height)
+  const middle = { x: from.x + from.w / 2, y: from.y + from.h / 2 }
+  const centered = Math.hypot(middle.x - 0.5, middle.y - 0.5) < 0.001
   change(cropped((c) => {
     Object.assign(c, from, { angle: v })
-    if (!fitsInside(c, open.width, open.height) || (from.angle && !fitsInside({ ...from, w: from.w * 1.01, h: from.h * 1.01 }, open.width, open.height))) Object.assign(c, largest({ ...c, x: 0.5 - c.w / 2, y: 0.5 - c.h / 2 }, open.width, open.height))
+    // a part chosen elsewhere in the picture stays there and gets smaller
+    const smaller = inside(c) ? c : nearest({ ...c, ...middle, w: 0, h: 0 }, c, inside)
+    if (smaller.w < 0.01 || (centered && from.angle && !inside({ ...from, w: from.w * 1.01, h: from.h * 1.01 }))) Object.assign(c, largest({ ...c, x: 0.5 - c.w / 2, y: 0.5 - c.h / 2 }, open.width, open.height))
+    else Object.assign(c, smaller)
   }), done, { keepsLook: true })
   if (done) straightening = null
 })
 const turned = (by) => change(cropped((c) => {
-  // the part kept turns with the picture
+  // the part kept turns with the picture, which is turned before it is flipped
   const { x, y, w, h } = c
-  Object.assign(c, by > 0 ? { x: 1 - y - h, y: x } : { x: y, y: 1 - x - w }, { w: h, h: w, turns: (c.turns + by + 4) % 4 })
+  Object.assign(c, by > 0 ? { x: 1 - y - h, y: x } : { x: y, y: 1 - x - w }, { w: h, h: w, turns: (c.turns + (c.mirrored ? -by : by) + 4) % 4 })
   if (c.ratio.includes(':')) {
     const other = c.ratio.split(':').reverse().join(':')
     c.ratio = RATIOS.some(([k]) => k === other) ? other : 'free'
@@ -428,7 +463,7 @@ pages.crop.show = () => {
   ratioSelect.value = settings.crop.ratio
   angleSlider.show()
   cropReset.disabled = !changedIn(settings, 'crop')
-  cropSize.textContent = open ? engine.sizeOf(settings).join(' × ') : ''
+  cropSize.textContent = open ? sized(...engine.sizeOf(settings)) : ''
 }
 
 // presets
@@ -556,7 +591,7 @@ const select = (name, list, choose) => {
 }
 const saveKey = () => (open?.version ? 'versionSave' : 'save')
 /** How it is saved. A version Curio can't write in its own format can only become another one. */
-const saveAs = () => (open?.version && options.versionSave === 'update' && !KEEPS[open.version.ext.toLowerCase()] ? 'version' : options[saveKey()])
+const saveAs = () => (open?.version && options.versionSave === 'update' && !writes(open.version) ? 'version' : options[saveKey()])
 const saveSelect = select('Save as', [], (v) => (options[saveKey()] = v))
 const formatSelect = select('Format', FORMATS, (v) => (options.format = v))
 const qualityBox = make('div', '', savePage)
@@ -571,11 +606,12 @@ metadataBox.addEventListener('change', () => {
   options.metadata = metadataBox.checked
   saveOptions()
 })
+const saveNote = make('span', 'faint', savePage)
 const saveFoot = make('footer', 'foot', pages.save.el)
 const saveSize = make('span', 'faint', saveFoot)
 const saveButton = button(saveFoot, 'btn primary', null, 'Save', save)
-const typeNow = () => (saveAs() === 'update' ? KEEPS[open.version.ext.toLowerCase()] : options.format === 'same' ? KEEPS[open?.ext.toLowerCase()] ?? 'jpg' : options.format)
-const savable = () => open && !saving && !(saveAs() === 'update' ? same(settings, open.saved) : untouched(settings))
+const typeNow = () => (saveAs() === 'update' ? writes(open.version) : options.format === 'same' ? KEEPS[open?.ext.toLowerCase()] ?? 'jpg' : options.format)
+const savable = () => open && opened === opening && !saving && !(saveAs() === 'update' ? same(settings, open.saved) : untouched(settings))
 pages.save.show = () => {
   const list = open?.version ? VERSION_SAVES : SAVES
   saveSelect.replaceChildren(...list.map(([k, text]) => new Option(text, k)))
@@ -584,19 +620,23 @@ pages.save.show = () => {
   formatSelect.parentElement.hidden = saveAs() === 'update'
   qualityBox.hidden = typeNow() === 'png'
   qualitySlider.show()
-  metadataBox.checked = options.metadata
-  saveSize.textContent = open ? `${typeNow() === 'webp' ? 'WebP' : typeNow().toUpperCase()}, ${engine.sizeOf(settings).join(' × ')}` : ''
+  metadataBox.disabled = !!open && !open.bytes
+  metadataBox.checked = options.metadata && !metadataBox.disabled
+  metadataRow.title = metadataBox.disabled ? `Not possible for ${open.ext.toUpperCase()}` : ''
+  saveNote.textContent = open?.full ? `Edited at ${sized(open.width, open.height)}, the original is ${open.full}` : ''
+  saveSize.textContent = open ? `${typeNow() === 'webp' ? 'WebP' : typeNow().toUpperCase()}, ${sized(...engine.sizeOf(settings))}` : ''
   saveButton.disabled = !savable()
 }
 
 // ---------------------------------------------------------------- saving
 
-let saving = false
+/** Settled when the file being made is saved, or nothing. */
+let saving = null
 /** The worker that makes the files, or nothing where a worker can't start. */
 let writer = null
 const startWriter = () => new Promise((resolve) => {
   try {
-    const worker = new Worker(new URL('./js/file-worker.js', import.meta.url), { type: 'module' })
+    const worker = startWorker(new URL('./js/file-worker.js', import.meta.url))
     worker.onmessage = () => resolve(worker)
     worker.onerror = () => resolve(null)
   } catch {
@@ -624,64 +664,68 @@ async function save() {
   const [it, used, type, as] = [open, copy(settings), typeNow(), saveAs()]
   // over a file whose pixels were the start, not one made from another
   const over = as === 'replace' || (as === 'update' && !it.version.of)
-  if (over && !(await curio.ui.confirm({ title: 'Replace the picture?', body: 'The original file goes to the Recycle Bin.', okLabel: 'Replace' }).catch(() => ({}))).ok) return
-  if (saving || open !== it) return
-  saving = true
+  if (over && !(await curio.ui.confirm({ title: 'Replace the picture?', body: `The original file goes to the Recycle Bin.${it.full ? ` It is ${it.full}, the edited picture at most ${sized(it.width, it.height)}.` : ''}`, okLabel: 'Replace' }).catch(() => ({}))).ok) return
+  if (open !== it || !savable()) return
+  keep()
+  let ended
+  saving = new Promise((r) => (ended = r))
   saveButton.disabled = true
   stage.say('Saving')
+  const target = as === 'update' ? it.version.id : as === 'replace' ? it.original.id : it.main
+  let replaced = false
   try {
     const size = engine.sizeOf(used)
     if (Math.max(...size) > LONGEST_SIDE[type]) throw new Error('The picture is too large for this format')
-    const image = await engine.develop(used)
-    const { bytes, left } = await fileOf({ image, type, quality: options.quality, alpha: it.alpha || !!used.crop.angle, original: options.metadata && it.bytes ? it.bytes : null, from: it.from })
-    const target = as === 'update' ? it.version.id : as === 'version' ? it.main : it.original.id
     const inPlace = over || as === 'update'
-    const ext = as === 'update' ? it.version.ext : KEEPS[it.ext.toLowerCase()] === type && as === 'replace' ? it.ext : type
+    const ext = as === 'update' ? it.version.ext : as === 'replace' && writes(it) === type ? it.ext : type
+    // asked for before the work, as it is refused where nothing can be written
     const { url } = await curio.item.writeUrl({ id: target, mode: inPlace ? 'replace' : as === 'version' ? 'member' : 'beside', role: 'version', name: `${stem(it.original)}${inPlace ? '' : ' edited'}.${ext}` })
-    const reply = await fetch(url, { method: 'PUT', body: new Blob([bytes]) }).then((r) => r.json())
-    if (reply.error) throw new Error(reply.error.message)
-    const made = inPlace ? target : reply.ok?.ids?.[0]
-    if (!made) throw new Error(reply.ok?.errors?.[0] ?? 'The file could not be saved')
+    const image = await engine.develop(used)
+    const { bytes, left } = await fileOf({ image, type, quality: options.quality, alpha: it.alpha, original: options.metadata ? it.bytes : null, from: it.from })
+    const res = await fetch(url, { method: 'PUT', body: new Blob([bytes]) })
+    const reply = await res.json().catch(() => null)
+    const made = inPlace ? target : reply?.ok?.ids?.[0]
+    if (!res.ok || reply?.error || !made) throw new Error(reply?.error?.message ?? reply?.ok?.errors?.[0] ?? 'The file could not be saved')
     if (over) {
+      replaced = true
       // the settings are in the pixels now, and versions made from the old ones stay as the files they are
-      clearTimeout(keeping)
-      keeping = null
       for (const id of [target, ...it.versions.filter((v) => v.of === target).map((v) => v.id)]) await curio.plugin.itemState.set({ id, value: null })
     } else if (as !== 'beside') {
-      await curio.plugin.itemState.set({ id: made, value: { settings: used, of: it.id } })
+      await curio.plugin.itemState.set({ id: made, value: { settings: used, of: it.id, first: it.original.id } })
       // the changes belong to the version now, so what they were made on is as it was before
       if (as === 'version') {
-        const from = it.version ?? it.original
-        await curio.plugin.itemState.set({ id: from.id, value: from.of ? { settings: it.saved, of: from.of } : null })
+        const { of, first, id } = it.version ?? it.original
+        await curio.plugin.itemState.set({ id, value: stateOf({ of, first }, it.saved) })
         await curio.item.setMain({ id: made })
         if (ids[current] === it.main) ids[current] = made
       }
-      if (open === it) {
-        clearTimeout(keeping)
-        keeping = null
-        Object.assign(it, grouped(await groupOf(made)), { saved: clean(used) })
-        it.version = it.versions.find((v) => v.id === made)
-        it.file = it.version.name
-        named()
-        // changed further while it was saved
-        if (!same(settings, it.saved)) keepSoon()
-      }
+      Object.assign(it, grouped(await groupOf(made)), { saved: clean(used) })
+      it.version = it.versions.find((v) => v.id === made)
+      it.file = it.version.name
+      named()
     }
-    if (over && open === it) await show(it.main, target)
     curio.ui.notify({ text: { version: 'Saved as a new version', update: 'Version saved', beside: 'Saved as a new asset', replace: 'Saved over the original' }[as], kind: 'info' }).catch(() => {})
     if (left.length) curio.ui.notify({ text: `Some metadata was too large for the format and was left out: ${left.join(', ')}`, kind: 'info' }).catch(() => {})
   } catch (e) {
     complain(e)
   } finally {
-    saving = false
+    saving = null
     stage.say('')
+    if (replaced) {
+      clearTimeout(keeping)
+      keeping = null
+      // its pixels are others now
+      it.id = null
+      if (opened === opening) show(it.main, target)
+    } else keep()
+    ended()
     pages[page].show()
   }
 }
 
 // ---------------------------------------------------------------- the bar and keys
 
-for (const [id, name, text] of [['undo', 'undo', 'Undo'], ['redo', 'redo', 'Redo'], ['original', 'original', 'Hold to see the original']]) Object.assign($(id), { innerHTML: icon(name), title: text, ariaLabel: text })
+for (const [id, name, text] of [['undo', 'undo', 'Undo'], ['redo', 'redo', 'Redo'], ['original', 'original', 'Hold to see the original'], ['clip', 'clip', 'Show clipped shadows and highlights']]) Object.assign($(id), { innerHTML: icon(name), title: text, ariaLabel: text })
 $('undo').addEventListener('click', () => go(step - 1))
 $('redo').addEventListener('click', () => go(step + 1))
 const hold = (on) => {
@@ -695,6 +739,12 @@ $('original').addEventListener('pointerdown', (e) => {
   hold(true)
 })
 for (const k of ['pointerup', 'pointercancel', 'blur']) $('original').addEventListener(k, () => hold(false))
+function clip() {
+  stage.clipping = !stage.clipping
+  $('clip').setAttribute('aria-pressed', stage.clipping)
+  stage.draw()
+}
+$('clip').addEventListener('click', clip)
 let zoomShows = ''
 function zoomButton() {
   const next = stage.fitted ? 'full' : 'fit'
@@ -735,6 +785,7 @@ window.addEventListener('keydown', (e) => {
     else return
   } else if (key === '\\') hold(true)
   else if (key === 'escape' && stage.pick) picking(false)
+  else if (!typing && key === 'j') clip()
   else if (!typing && key === 'arrowleft') neighbor(-1)
   else if (!typing && key === 'arrowright') neighbor(1)
   else return
@@ -749,10 +800,15 @@ engine.canvas.addEventListener('webglcontextlost', (e) => {
 })
 engine.canvas.addEventListener('webglcontextrestored', async () => {
   engine.restart()
-  if (!open) return
-  const kept = copy(settings)
-  await show(open.main, (open.version ?? open.original).id)
-  change((s) => Object.assign(s, kept), true, { keepsLook: true })
+  const it = open
+  if (!it) return
+  const picture = await read(it).catch(complain)
+  // another picture may have come in meanwhile
+  if (!picture || open !== it || engine.picture) return
+  engine.load(picture.image)
+  lookPictures.clear()
+  stage.say('')
+  refresh()
 })
 
 function use(list) {

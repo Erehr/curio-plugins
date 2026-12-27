@@ -1,6 +1,7 @@
 // Develops a picture on the graphics card. The view and the saved file come from the same shader, so they match.
 // What needs a pixel's surroundings (highlights, shadows, clarity, haze) comes from small maps made once for each picture. No setting changes them.
 import { context, draw, free, program, set, target, texture } from './gl.js'
+import { canvasOf } from './picture.js'
 import { BLUR, COPY, DEVELOP, FIT, JOIN, LOWEST, MEASURE } from './shaders.js'
 import { forShader, geometry } from './settings.js'
 
@@ -10,6 +11,26 @@ const AROUND = { tone: { reach: 0.015, even: 0.16 }, clarity: { reach: 0.02, eve
 const HAZE_REACH = 7
 const HISTOGRAM_SIDE = 320
 const TILE = 2048
+
+/** Gives the pixels of a picture that can't be seen the colors next to them. What looks around a pixel would take them for black, which leaves a rim along the edges. */
+export function fillUnseen({ data, width, height }) {
+  const levels = [canvasOf(width, height)]
+  levels[0].putImageData(new ImageData(data, width, height), 0, 0)
+  for (let [w, h] = [width, height]; w > 1 || h > 1;) {
+    [w, h] = [Math.ceil(w / 2), Math.ceil(h / 2)]
+    const small = canvasOf(w, h)
+    small.drawImage(levels.at(-1).canvas, 0, 0, w, h)
+    levels.push(small)
+  }
+  // each is laid under the next larger one, from the smallest up
+  for (let i = levels.length - 1; i > 0; i--) {
+    const { canvas } = levels[i - 1]
+    levels[i - 1].globalCompositeOperation = 'destination-over'
+    levels[i - 1].drawImage(levels[i].canvas, 0, 0, canvas.width, canvas.height)
+  }
+  const filled = levels[0].getImageData(0, 0, width, height).data
+  for (let i = 0; i < data.length; i += 4) if (!data[i + 3]) for (let c = 0; c < 3; c++) data[i + c] = filled[i + c]
+}
 
 export class Engine {
   constructor(canvas) {
@@ -193,7 +214,7 @@ export class Engine {
       luma[Math.round(0.2126 * r + 0.7152 * g + 0.0722 * b)]++
       total++
     }
-    return { red, green, blue, luma, total }
+    return { red, green, blue, luma, total: Math.max(total, 1) }
   }
 
   /** The color in linear light at a place of the source, before any setting: an average of the pixels around it. */
@@ -201,26 +222,26 @@ export class Engine {
     const { gl, picture } = this
     const reader = gl.createFramebuffer()
     const side = Math.max(3, Math.round(Math.max(picture.width, picture.height) / 400))
-    const [left, top] = [Math.min(picture.width - side, Math.max(0, Math.round(x - side / 2))), Math.min(picture.height - side, Math.max(0, Math.round(y - side / 2)))]
-    const data = new Uint8Array(side * side * 4)
+    const [w, h] = [Math.min(side, picture.width), Math.min(side, picture.height)]
+    const [left, top] = [Math.min(picture.width - w, Math.max(0, Math.round(x - w / 2))), Math.min(picture.height - h, Math.max(0, Math.round(y - h / 2)))]
+    const data = new Uint8Array(w * h * 4)
     gl.bindFramebuffer(gl.FRAMEBUFFER, reader)
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, picture.source.texture, 0)
-    gl.readPixels(left, top, side, side, gl.RGBA, gl.UNSIGNED_BYTE, data)
+    gl.readPixels(left, top, w, h, gl.RGBA, gl.UNSIGNED_BYTE, data)
     gl.deleteFramebuffer(reader)
+    const linear = (v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)
     const sum = [0, 0, 0]
-    for (let i = 0; i < data.length; i += 4) for (let c = 0; c < 3; c++) sum[c] += (data[i + c] / 255) ** 2.2
-    return sum.map((v) => v / side ** 2)
+    for (let i = 0; i < data.length; i += 4) for (let c = 0; c < 3; c++) sum[c] += linear(data[i + c] / 255)
+    return sum.map((v) => v / (w * h))
   }
 
   /** The whole result as ImageData, in full size. */
-  async develop(settings, progress = () => {}) {
-    const { gl } = this
+  async develop(settings) {
+    const { gl, picture } = this
     const [w, h] = this.sizeOf(settings)
     const out = new Uint8ClampedArray(w * h * 4)
     const tile = target(gl, gl.RGBA8, Math.min(TILE, w), Math.min(TILE, h))
     try {
-      const count = Math.ceil(w / TILE) * Math.ceil(h / TILE)
-      let n = 0
       for (let y = 0; y < h; y += TILE) for (let x = 0; x < w; x += TILE) {
         const [tw, th] = [Math.min(TILE, w - x), Math.min(TILE, h - y)]
         gl.disable(gl.SCISSOR_TEST)
@@ -228,13 +249,12 @@ export class Engine {
         const part = new Uint8Array(tw * th * 4)
         gl.readPixels(0, 0, tw, th, gl.RGBA, gl.UNSIGNED_BYTE, part)
         for (let row = 0; row < th; row++) out.set(part.subarray(row * tw * 4, (row + 1) * tw * 4), ((y + row) * w + x) * 4)
-        progress(++n / count)
         await new Promise((r) => setTimeout(r))
+        if (gl.isContextLost() || this.picture !== picture) throw new Error('The graphics card was reset. Try again.')
       }
     } finally {
       free(gl, tile)
     }
-    if (gl.isContextLost()) throw new Error('The graphics card was reset. Try again.')
     return new ImageData(out, w, h)
   }
 }

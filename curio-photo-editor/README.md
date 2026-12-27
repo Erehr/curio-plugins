@@ -12,7 +12,7 @@ Adjusts the light, color and crop of one picture at a time. The original stays a
 
 - **Adjust** has a tab each for light, color, curve, color mixer, color grading, detail and effects. A dot marks what was changed. Double-clicking a slider resets it.
 - **Crop** also straightens, turns and flips. **Presets** can be made weaker, and the current settings saved as one.
-- The comparison is behind a line or side by side. The eye button or `\` shows the original while held.
+- The comparison is behind a line or side by side. The eye button or `\` shows the original while held, and the warning sign or `J` marks clipped shadows in blue and highlights in red.
 - With several pictures selected, the left and right arrow keys go through them.
 
 | Shortcut | Action |
@@ -29,7 +29,7 @@ Adjusts the light, color and crop of one picture at a time. The original stays a
 | New version | A file beside the original, grouped into the asset with the role `version` and made its main file, so the library shows it. Not possible in a read-only location |
 | This version | The open version is replaced |
 | New asset | A file beside the original |
-| Over the original | The same asset with the new file. The old one goes to the Recycle Bin |
+| Over the original | The same asset with the new file. The old one goes to the Recycle Bin. A GIF or BMP that keeps its format becomes a PNG |
 
 **Versions** lists the original and every version in the asset's group. One made here opens with its sliders on the pixels of the original, so nothing is lost by saving it many times. One from elsewhere opens as the picture it is. The arrow on a picture makes it the main one, as **Set as main** does in the Inspector.
 
@@ -39,7 +39,7 @@ After saving over the original, versions made from it earlier stay as files, wit
 
 ## Limits
 
-- Pictures are edited in 8 bits per channel. RAW, HEIC, TIFF and PSD come from Curio's preview, up to 8192 pixels on the longer side, so there is less to recover in highlights than in a program for RAW.
+- Pictures are edited in 8 bits per channel. RAW, HEIC, TIFF and PSD come from Curio's preview, up to 8192 pixels on the longer side, so there is less to recover in highlights than in a program for RAW, and only a HEIC's metadata is carried over. **Save** says so when a picture had to be made smaller.
 - Animated pictures can't be edited.
 - WebGL 2 is needed.
 

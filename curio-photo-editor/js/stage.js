@@ -17,7 +17,8 @@ export class Stage {
   constructor(root) {
     this.root = root
     root.classList.add('empty')
-    this.back = make('div', 'back', root, { hidden: true })
+    // one for each side
+    this.backs = [0, 1].map(() => make('div', 'back', root, { hidden: true }))
     this.canvas = make('canvas', '', root)
     this.divider = make('div', 'divider', root, { hidden: true })
     make('span', '', this.divider, { innerHTML: ARROWS })
@@ -104,8 +105,12 @@ export class Stage {
       if (pulling) {
         const box = this.root.getBoundingClientRect()
         this.at = Math.min(1, Math.max(0, (e.clientX - box.left) / box.width))
-      } else if (other) this.zoomAt(...this.#inPane({ clientX: (e.clientX + other.clientX) / 2, clientY: (e.clientY + other.clientY) / 2 }), away(e) / Math.max(1, away(was)))
-      else {
+      } else if (other) {
+        // the middle between the fingers moves half as far as one of them
+        this.x += (e.clientX - was.clientX) / 2
+        this.y += (e.clientY - was.clientY) / 2
+        this.zoomAt(...this.#inPane({ clientX: (e.clientX + other.clientX) / 2, clientY: (e.clientY + other.clientY) / 2 }), away(e) / Math.max(1, away(was)))
+      } else {
         this.fitted = false
         this.x += e.clientX - was.clientX
         this.y += e.clientY - was.clientY
@@ -126,7 +131,7 @@ export class Stage {
   open(engine, { alpha }) {
     this.engine = engine
     this.source = [engine.picture.width, engine.picture.height]
-    this.back.hidden = !alpha
+    this.alpha = alpha
     this.root.classList.remove('empty')
     this.fitted = true
   }
@@ -224,7 +229,12 @@ export class Stage {
       const half = cw >> 1
       this.engine.show([{ ...before, box: [0, 0, half, ch] }, { ...edited, x: place.x + half, box: [half, 0, cw - half, ch] }])
     } else this.engine.show([{ ...edited, box: [0, 0, cw, ch] }])
-    Object.assign(this.back.style, { left: `${this.x}px`, top: `${this.y}px`, width: `${this.size[0] * this.scale}px`, height: `${this.size[1] * this.scale}px` })
+    const [width, height] = this.size.map((n) => n * this.scale)
+    this.backs.forEach((back, i) => {
+      back.hidden = !this.alpha || (!!i && !this.split)
+      // each ends where the other side begins
+      Object.assign(back.style, { left: `${this.x + i * this.room.w}px`, top: `${this.y}px`, width: `${width}px`, height: `${height}px`, clipPath: this.split ? `inset(0 ${Math.max(0, this.x + width - this.room.w)}px 0 ${Math.max(0, -this.x)}px)` : '' })
+    })
     this.onDraw()
   }
 }
@@ -296,7 +306,7 @@ export class Cropper {
 }
 
 /** As far from `a` towards `b` as `ok` allows. */
-function nearest(a, b, ok) {
+export function nearest(a, b, ok) {
   if (ok(b)) return b
   if (!ok(a)) return a
   let [lo, hi] = [0, 1]

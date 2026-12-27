@@ -121,7 +121,7 @@ export class Histogram {
         if (median < 0 && so >= c.total / 2) median = i
       }
       const [low, high] = [0, BINS - 1].map((i) => Math.max(...[...CHANNELS, 'luma'].map((k) => c[k][i])) / c.total)
-      list = [['Mean', number(sum / c.total, 1)], ['Median', String(median)], ['Shadow clip', percent(low, 1), low >= CLIP_WARN], ['Highlight clip', percent(high, 1), high >= CLIP_WARN]]
+      list = [['Mean', number(sum / c.total, 1)], ['Median', String(Math.max(median, 0))], ['Shadow clip', percent(low, 1), low >= CLIP_WARN], ['Highlight clip', percent(high, 1), high >= CLIP_WARN]]
     }
     list.forEach(([name, value, warn], i) => {
       const [k, v] = this.numbers[i]

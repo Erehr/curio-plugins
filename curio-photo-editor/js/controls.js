@@ -36,8 +36,10 @@ export function slider(parent, { name, min, max, step, start = 0, track }, read,
     show()
   })
   number.addEventListener('keydown', (e) => {
-    e.stopPropagation()
-    if (e.key === 'Enter') number.blur()
+    // what was typed is saved too
+    const saves = (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's'
+    if (saves || e.key === 'Enter') number.blur()
+    if (!saves) e.stopPropagation()
   })
   const reset = () => {
     change(start, true)
@@ -105,7 +107,7 @@ export function curve(parent, look, change) {
     if (e.button) return
     const p = at(e)
     held = nearest(p)
-    if (held < 0 && list.length < 16) {
+    if (held < 0 && list.length < 16 && list.every((q) => Math.abs(q[0] - p[0]) > 0.02)) {
       held = list.findIndex((q) => q[0] > p[0])
       if (held < 0) held = list.length
       list.splice(held, 0, p)
@@ -142,6 +144,7 @@ export function curve(parent, look, change) {
   })
   box.addEventListener('pointermove', (e) => ([box.lastX, box.lastY] = at(e)))
   new ResizeObserver(show).observe(box)
+  window.addEventListener('curio-theme', show)
   return { show }
 }
 
