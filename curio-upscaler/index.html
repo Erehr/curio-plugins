@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Upscaler</title>
+  <link rel="stylesheet" href="/curio/ui/curio.css">
+  <link rel="stylesheet" href="app.css">
+  <script src="/curio/ui/curio.js"></script>
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <div class="tool-page side-open">
+    <div class="drop-overlay" id="drop" hidden>Drop pictures to add them</div>
+    <div class="tool-page-main">
+      <aside class="tool-page-side">
+        <div class="group">
+          <div class="opt"><span class="side-label">Size</span>
+            <div class="seg wide" id="scale" role="group" aria-label="Size">
+              <button type="button" class="seg-btn" data-scale="2">2×</button>
+              <button type="button" class="seg-btn" data-scale="3">3×</button>
+              <button type="button" class="seg-btn" data-scale="4">4×</button>
+            </div>
+          </div>
+          <div class="opt"><label class="side-label" for="model">Model</label>
+            <div class="input-group">
+              <select class="select" id="model">
+                <option value="photo">Photo, fast</option>
+                <option value="photoBest">Photo, best</option>
+                <option value="photoStrong">Photo, strong</option>
+                <option value="illustration">Illustration</option>
+                <option value="anime">Anime</option>
+              </select>
+              <span class="input-addon addon-action"><button type="button" class="addon-btn" id="folder" title="Open folder for models" aria-label="Open folder for models"><svg width="17" height="17" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="m5 19l2.757-7.351A1 1 0 0 1 8.693 11H21a1 1 0 0 1 .986 1.164l-.996 5.211A2 2 0 0 1 19.026 19za2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h4l3 3h7a2 2 0 0 1 2 2v2"/></svg></button></span>
+            </div>
+          </div>
+          <label class="opt"><span class="side-label">Save</span>
+            <select class="select" id="save">
+              <option value="beside">As new assets</option>
+              <option value="replace">In place of the originals</option>
+            </select>
+          </label>
+        </div>
+
+        <div class="group">
+          <label class="opt"><span class="side-label">Format</span>
+            <select class="select" id="format">
+              <option value="same">Same as original</option>
+              <option value="jpg">JPG</option>
+              <option value="png">PNG</option>
+              <option value="webp">WebP</option>
+              <option value="avif">AVIF</option>
+            </select>
+          </label>
+          <div class="opt" id="quality-row"><span class="side-label">Quality</span><div class="slide"><input type="range" id="quality" min="30" max="100" aria-label="Quality"><output></output></div></div>
+          <label class="tool-check"><input type="checkbox" id="metadata"><span>Keep metadata</span></label>
+        </div>
+      </aside>
+
+      <main class="tool-page-body">
+        <div class="working" id="working" hidden>
+          <span class="working-text" id="working-text"></span>
+          <div class="progress"><span id="working-fill"></span></div>
+          <button type="button" class="btn small" id="stop">Stop</button>
+        </div>
+        <div class="empty" id="empty">
+          <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 8h.01"/><path d="M12 21H6a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3v5"/><path d="m3 16 5-5c.93-.9 2.07-.9 3 0l3 3"/><path d="M16 19h6"/><path d="M19 16v6"/></svg>
+          <p>Drag pictures here from Curio</p>
+        </div>
+        <div class="split" id="split" hidden>
+          <div class="list" id="list" role="listbox" aria-label="Pictures" tabindex="0"></div>
+          <section class="view" id="view">
+            <div class="view-head">
+              <div class="seg" id="mode" role="group" aria-label="Comparison">
+                <button type="button" class="seg-btn" data-mode="preview">Preview</button>
+                <button type="button" class="seg-btn" data-mode="side">Side by side</button>
+                <button type="button" class="seg-btn" data-mode="slider">Slider</button>
+                <button type="button" class="seg-btn" data-mode="difference">Difference</button>
+              </div>
+              <button type="button" class="icon-btn" id="zoom"></button>
+            </div>
+          </section>
+        </div>
+      </main>
+    </div>
+    <footer class="tool-page-foot">
+      <span class="grow faint" id="summary"></span>
+      <button type="button" class="btn" id="clear">Clear</button>
+      <button type="button" class="btn primary" id="upscale">Upscale</button>
+    </footer>
+  </div>
+</body>
+</html>

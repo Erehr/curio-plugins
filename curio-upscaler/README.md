@@ -1,0 +1,70 @@
+# Upscaler
+
+Enlarges pictures 2, 3 or 4 times with models that run on this computer. The result is compared with the original before anything is saved, in the same four ways as in **Duplicates**. The plugin makes no connections.
+
+## Install
+
+1. Run `node get-lib.mjs` in this folder. It fetches ONNX Runtime, the models and the encoders into `lib/`, about 90 MB, which isn't in Git.
+2. In Curio go to **Settings › Plugins › Add plugin folder** and choose this folder. It needs a build after 1.5.0, whose `item.writeUrl` can change an asset's type and which has `plugin.data.reveal`. Set `min_curio` to that version once it is released.
+3. Select pictures and choose **Upscale** in their menu, or open **Upscaler** from the Plugins menu and drag pictures onto it.
+
+## Models
+
+These come with the plugin:
+
+| Choice | Model | For | A tile on an RTX 2070 |
+|---|---|---|---:|
+| Photo, fast | `4xLocalSRPhoto_PULSE-64x8` | Photos | 40 ms |
+| Photo, best | `4xLocalSRPhoto_PULSE-96x12` | Photos from cameras, whose blur it knows | 130 ms |
+| Photo, strong | `RealESRGAN_x4plus` | Small and compressed photos. Crisper and smoother, with some detail made up | 970 ms |
+| Illustration | `4xLocalSRIllustration_PULSE-64x8` | Drawings, prints and vector art | 40 ms |
+| Anime | `4xLocalSRAnime_PULSE-64x8` | Anime and cartoons, also from old recordings | 40 ms |
+
+A photo of 0.3 megapixels takes under a second, one of 12 megapixels at 4x about 19 seconds with **Photo, fast**, saving included. **Photo, strong** takes about 20 times as long as **Photo, fast**, and is only listed where the graphics card can run it in half precision.
+
+**Photo, strong** is [Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN) by Xintao Wang, BSD-3-Clause, in half precision. The others are the [LocalSR models](https://github.com/HerRei/localsr-models) by Hermes Reisner, CC BY 4.0, unchanged.
+
+### Other models
+
+The folder button beside **Model** opens `plugin-data/curio.upscaler/models/` in Curio's app data directory. ONNX files put there are listed below the others within a few seconds. They have to take a picture in RGB and enlarge it 2, 3, 4 or 8 times, which the plugin finds out by running them once.
+
+- A model saved as `.pth`, `.pt` or `.safetensors` has to be made into ONNX first: `python to-onnx.py <model>`. It needs the packages torch, spandrel and onnx. The Python of ComfyUI has the first two.
+- Take the `fp16` file where there are several. `int8` ones are made for the processor: on the graphics card a tile wasn't done after a minute.
+- Their tiles are blended where they meet, as some models judge a pixel by the whole tile.
+
+Tried, with a tile of 256 px on an RTX 2070:
+
+| Model | Kind | A tile |
+|---|---|---:|
+| 2x AnimeJaNai HD V3.1 Balanced | SPANF3 | 23 ms |
+| 2x HFA2k LUDVAE | SPAN | 48 ms |
+| 2x Futsuu Anime | Compact | 62 ms |
+| 2x AnimeSharpV4 Fast, fp16 | RCAN | 221 ms |
+| 2x AnimeSharpV3 | ESRGAN | 350 ms |
+| 4x UltraSharp, fp16 | ESRGAN | 910 ms |
+| 2x AnimeSharpV4 | RCAN | 978 ms |
+| DAT x2 | DAT | 3,900 ms |
+
+## How it works
+
+- A model always enlarges as many times as it was made for. Smaller sizes are scaled down from that, larger ones can't be chosen.
+- A picture is enlarged in tiles, of which the comparison needs only those in view. Where too many are in view the difference couldn't be seen, so zooming in is asked for.
+- **Actual size** shows each pixel of the enlarged picture on one of the screen's.
+- The graphics card is used through WebGPU, in half precision where it can. Without WebGPU, as on Linux, the processor works on up to six tiles at once, about 25 times slower.
+- JPG, PNG, WebP, AVIF, BMP and still GIF can be enlarged. GIF and BMP become PNG with **Same as original**. Animations are left as they are.
+- See-through pictures stay so, except as a JPG, where they are put on white.
+- The result can have 200 megapixels and 16,384 px on a side, as more takes gigabytes of memory.
+- **As new assets** puts the new file beside the original as `<name> 4x`, with its folders, tags, rating, note, link and fields. **In place of the originals** keeps the asset and gives it the new file. The old one goes to the Recycle Bin.
+- **Keep metadata** carries over EXIF, XMP and prompts, as in Converter.
+- Colors are converted to sRGB with 8 bits.
+
+## Files
+
+| File | Holds |
+|---|---|
+| `js/models.js`, `js/onnx.js` | The models to choose from, and what an added one takes |
+| `to-onnx.py` | Makes an ONNX file of a model |
+| `js/engine.js`, `js/tile-worker.js` | Runs a model on a tile |
+| `js/tiles.js` | A picture as tiles, and what they run on |
+| `js/file.js`, `js/file-worker.js` | The result as a file |
+| `js/compare.js`, `js/encoders.js`, `js/metadata.js`, `js/picture.js`, `js/tiff.js` | The same as in `curio-converter`. A change belongs in both |
