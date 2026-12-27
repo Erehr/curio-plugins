@@ -2,7 +2,7 @@ import { Compare } from './js/compare.js'
 import { readMetadata, typeOf } from './js/metadata.js'
 import { FOLDER, modelOf, ownModels } from './js/models.js'
 import { isAnimated, LONGEST_SIDE, pixels, seeThrough, TURNS, turnsItself } from './js/picture.js'
-import { Enlarged, onCard, stepOf } from './js/tiles.js'
+import { Enlarged, stepOf } from './js/tiles.js'
 
 const curio = Curio.connect()
 const $ = (id) => document.getElementById(id)
@@ -64,7 +64,7 @@ const dims = (w, h) => `${local(w, { useGrouping: false })} × ${local(h, { useG
 function line(it) {
   if (it.state === 'failed') return ['err', it.why]
   if (it.state === 'skipped') return ['', it.why]
-  if (it.state === 'working') return ['', 'Enlarging']
+  if (it.state === 'working') return ['', 'Working']
   if (it.state === 'done') return ['', `${nameOf(it.out.type)}, ${dims(it.out.width, it.out.height)}, ${fmtSize(it.out.size)}`]
   return ['', `${nameOf(it.ext)}, ${it.width ? `${dims(it.width, it.height)}, ` : ''}${fmtSize(it.size)}`]
 }
@@ -120,7 +120,7 @@ function render() {
   const done = items.filter((it) => it.state === 'done')
   const parts = []
   if (waiting.length) parts.push(count(waiting.length, 'picture', 'pictures'))
-  if (done.length) parts.push(`${local(done.length)} enlarged, ${fmtSize(done.reduce((n, it) => n + it.out.size, 0))}`)
+  if (done.length) parts.push(`${local(done.length)} done, ${fmtSize(done.reduce((n, it) => n + it.out.size, 0))}`)
   $('summary').textContent = parts.join('. ')
   $('clear').disabled = !items.length || !!stopping
   $('upscale').disabled = !waiting.length || !!stopping
@@ -272,7 +272,7 @@ async function look() {
     bitmap.close()
     mine.shown.delete(n)
   }
-  const slow = setTimeout(() => compare.say('Enlarging'), 300)
+  const slow = setTimeout(() => compare.say('Working'), 300)
   try {
     await Promise.all(missing.map(async (n) => {
       await mine.show(n, signal)
@@ -538,11 +538,8 @@ curio.on('plugin.drop', ({ data }) => {
 
 const saved = await curio.plugin.settings.get().catch(() => ({}))
 for (const [k, v] of Object.entries(saved || {})) if (k in DEFAULTS) options[k] = v
+if (!options.model.startsWith('own:') && ![...$('model').options].some((o) => o.value === options.model)) options.model = DEFAULTS.model
 setMode(options.mode)
-if (!(await onCard())) {
-  $('model').querySelector('[value=photoStrong]').remove()
-  if (options.model === 'photoStrong') options.model = DEFAULTS.model
-}
 await listModels()
 render()
 curio.on('plugin.run', ({ data }) => data?.items?.length && add(data.items))

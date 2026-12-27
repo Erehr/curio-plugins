@@ -4,35 +4,42 @@ Enlarges pictures 2, 3 or 4 times with models that run on this computer. The res
 
 ## Install
 
-1. Run `node get-lib.mjs` in this folder. It fetches ONNX Runtime, the models and the encoders into `lib/`, about 90 MB, which isn't in Git.
+1. Run `node get-lib.mjs` in this folder. It fetches ONNX Runtime, the models and the encoders into `lib/`, about 45 MB, which isn't in Git.
 2. In Curio go to **Settings › Plugins › Add plugin folder** and choose this folder. It needs a build after 1.5.0, whose `item.writeUrl` can change an asset's type and which has `plugin.data.reveal`. Set `min_curio` to that version once it is released.
 3. Select pictures and choose **Upscale** in their menu, or open **Upscaler** from the Plugins menu and drag pictures onto it.
 
 ## Models
 
-These come with the plugin:
+These come with the plugin, as they are small and fast and also run without a graphics card. They are the [LocalSR models](https://github.com/HerRei/localsr-models) by Hermes Reisner, CC BY 4.0, unchanged:
 
-| Choice | Model | For | A tile on an RTX 2070 |
+| Choice | Model | For | A tile of 256 px on an RTX 2070 |
 |---|---|---|---:|
-| Photo, fast | `4xLocalSRPhoto_PULSE-64x8` | Photos | 40 ms |
-| Photo, best | `4xLocalSRPhoto_PULSE-96x12` | Photos from cameras, whose blur it knows | 130 ms |
-| Photo, strong | `RealESRGAN_x4plus` | Small and compressed photos. Crisper and smoother, with some detail made up | 970 ms |
+| Photo | `4xLocalSRPhoto_PULSE-64x8` | Photos | 40 ms |
 | Illustration | `4xLocalSRIllustration_PULSE-64x8` | Drawings, prints and vector art | 40 ms |
 | Anime | `4xLocalSRAnime_PULSE-64x8` | Anime and cartoons, also from old recordings | 40 ms |
 
-A photo of 0.3 megapixels takes under a second, one of 12 megapixels at 4x about 19 seconds with **Photo, fast**, saving included. **Photo, strong** takes about 20 times as long as **Photo, fast**, and is only listed where the graphics card can run it in half precision.
-
-**Photo, strong** is [Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN) by Xintao Wang, BSD-3-Clause, in half precision. The others are the [LocalSR models](https://github.com/HerRei/localsr-models) by Hermes Reisner, CC BY 4.0, unchanged.
+A photo of 0.3 megapixels takes under a second, one of 12 megapixels at 4x about 19 seconds, saving included.
 
 ### Other models
 
-The folder button beside **Model** opens `plugin-data/curio.upscaler/models/` in Curio's app data directory. ONNX files put there are listed below the others within a few seconds. They have to take a picture in RGB and enlarge it 2, 3, 4 or 8 times, which the plugin finds out by running them once.
+The folder button beside **Model** opens `plugin-data/curio.upscaler/models/` in Curio's app data directory. ONNX files put there are listed below the others within a few seconds. They have to take a picture in RGB and enlarge it 2, 3, 4 or 8 times, or give it back at its own size, as those against noise do. The plugin finds out which by running them once.
 
 - A model saved as `.pth`, `.pt` or `.safetensors` has to be made into ONNX first: `python to-onnx.py <model>`. It needs the packages torch, spandrel and onnx. The Python of ComfyUI has the first two.
 - Take the `fp16` file where there are several. `int8` ones are made for the processor: on the graphics card a tile wasn't done after a minute.
-- Their tiles are blended where they meet, as some models judge a pixel by the whole tile.
+- Their tiles, of 256 px or the size a model is fixed to, are blended where they meet, as some models judge a pixel by the whole tile.
 
-Tried, with a tile of 256 px on an RTX 2070:
+Models to start with, ready as ONNX files:
+
+| Model | For | A tile | License |
+|---|---|---:|---|
+| [4x NomosWebPhoto RealPLKSR](https://github.com/Phhofm/models/releases/tag/4xNomosWebPhoto_RealPLKSR) | Small and compressed photos, with more detail than **Photo** | 753 ms | CC BY 4.0 |
+| [4x Nomos2 RealPLKSR](https://github.com/Phhofm/models/releases/tag/4xNomos2_realplksr_dysample) | The same, sharper | 833 ms | CC BY 4.0 |
+| [1x DeNoise RealPLKSR](https://github.com/Phhofm/models/releases/tag/1xDeNoise_realplksr_otf) | Noise | 706 ms | CC BY 4.0 |
+| [1x DeJPG RealPLKSR](https://github.com/Phhofm/models/releases/tag/1xDeJPG_realplksr_otf) | JPEG artifacts | 709 ms | CC BY 4.0 |
+| [2x Texel 4.5](https://huggingface.co/TheRizzlers/Texel-4.5) | Game textures | 296 ms | CC0 |
+| [2x Adore](https://github.com/renarchi/Re-SISR/releases/tag/Adore) | Anime | 35 ms | CC BY-NC-SA 4.0 |
+
+Others tried:
 
 | Model | Kind | A tile |
 |---|---|---:|
@@ -42,12 +49,13 @@ Tried, with a tile of 256 px on an RTX 2070:
 | 2x AnimeSharpV4 Fast, fp16 | RCAN | 221 ms |
 | 2x AnimeSharpV3 | ESRGAN | 350 ms |
 | 4x UltraSharp, fp16 | ESRGAN | 910 ms |
+| 4x Real-ESRGAN x4plus, fp16 | ESRGAN | 970 ms |
 | 2x AnimeSharpV4 | RCAN | 978 ms |
 | DAT x2 | DAT | 3,900 ms |
 
 ## How it works
 
-- A model always enlarges as many times as it was made for. Smaller sizes are scaled down from that, larger ones can't be chosen.
+- A model always enlarges as many times as it was made for. Smaller sizes are scaled down from that, larger ones can't be chosen. **1×** cleans a picture without enlarging it.
 - A picture is enlarged in tiles, of which the comparison needs only those in view. Where too many are in view the difference couldn't be seen, so zooming in is asked for.
 - **Actual size** shows each pixel of the enlarged picture on one of the screen's.
 - The graphics card is used through WebGPU, in half precision where it can. Without WebGPU, as on Linux, the processor works on up to six tiles at once, about 25 times slower.

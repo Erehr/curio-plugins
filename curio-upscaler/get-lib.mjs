@@ -13,22 +13,15 @@ const PACKAGES = [
   { name: '@jsquash/oxipng', version: '2.3.0', to: 'oxipng', files: ['codec/pkg/squoosh_oxipng.js', 'codec/pkg/squoosh_oxipng_bg.wasm', 'LICENSE', 'codec/LICENSE.codec.md'] },
 ]
 const MODELS = 'https://huggingface.co/HerRei/localsr-models/resolve/a6fd7321ee59819f9d710d7a7d7c61b2718682b6'
-// the official weights in half precision, compared with RealESRGAN_x4plus.pth of the project's release v0.1.0
-const STRONG = 'https://huggingface.co/baker76/upscale-models/resolve/51fff71c86057282534d1221074bbd06116ceb8f'
-const STRONG_LICENSE = 'https://raw.githubusercontent.com/xinntao/Real-ESRGAN/v0.3.0/LICENSE'
-/** Each model's file with its SHA-256, and where it is when it isn't in `MODELS`. */
+/** Each model's file with its SHA-256. */
 const FILES = {
   '4xLocalSRPhoto_PULSE-64x8.onnx': 'ad4a2484e61f08298ac02838134fffabceb369932111ead60ed29837a0d11cd9',
   '4xLocalSRPhoto_PULSE-64x8_fp16.onnx': '40d429fdecb2c5d0faeb0a18963a9e6a0571c50439b14e8f41316243a3857c0e',
-  '4xLocalSRPhoto_PULSE-96x12.onnx': 'a92c365274bd92456ec9a133933727806ce5fabf5d0066948f4bcb2b5be3e82c',
-  '4xLocalSRPhoto_PULSE-96x12_fp16.onnx': '44a4ed37d6c6ee9dd9f8c6007f99d78736d8c791edf9b5f6328aa01516e9f905',
   '4xLocalSRIllustration_PULSE-64x8.onnx': '58c6ba9d0e2cacd75b32061f1ef7be59d885a68f683a1d0a650bc1414f90d036',
   '4xLocalSRIllustration_PULSE-64x8_fp16.onnx': '50f1194ff1c8474e6e9d574b510944793f1ecf0ee6c84767de5127e08802ec8e',
   '4xLocalSRAnime_PULSE-64x8.onnx': '1367d9bd288a0b87240fad5400ee795c4605d63c3de5000cb6027d62efbc1f66',
   '4xLocalSRAnime_PULSE-64x8_fp16.onnx': 'd40726b908888d8eacc2eba29edd382bb6cf248ee3d904713b141c1662a5cc69',
   'LICENSE-WEIGHTS': null,
-  'RealESRGAN_x4plus_fp16.onnx': ['3e9ef8fc23bf558ce4d2c3dc2d1e4a0420859b21fe1c62dd3f98863a70d02979', `${STRONG}/RealESRGAN_x4plus_fp16.onnx`],
-  'LICENSE-REALESRGAN': ['4a699ec4863d96a91fc265948a0c90033f7e8735d515524dcf3444736406e0c2', STRONG_LICENSE],
 }
 
 const lib = path.join(import.meta.dirname, 'lib')
@@ -51,9 +44,8 @@ const packages = PACKAGES.map(async (p) => {
   fs.rmSync(tmp, { recursive: true })
   console.log(`${p.name} ${p.version}`)
 })
-const models = Object.entries(FILES).map(async ([name, of]) => {
-  const [sum, url = `${MODELS}/${name}`] = [of].flat()
-  const bytes = await get(url)
+const models = Object.entries(FILES).map(async ([name, sum]) => {
+  const bytes = await get(`${MODELS}/${name}`)
   if (sum && createHash('sha256').update(bytes).digest('hex') !== sum) throw new Error(`${name} arrived damaged`)
   fs.mkdirSync(path.join(lib, 'models'), { recursive: true })
   fs.writeFileSync(path.join(lib, 'models', name), bytes)

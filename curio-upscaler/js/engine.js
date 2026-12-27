@@ -44,7 +44,7 @@ export async function step({ model, device }) {
   return (await mine).side / model.tile
 }
 
-/** Half the size, for models that enlarge more than 4 times. */
+/** Half the size, for models that enlarge more than twice as much as is asked for. */
 function halved({ data, side }) {
   const half = side / 2
   const out = new Float32Array(3 * half * half)
@@ -91,7 +91,7 @@ export async function tile({ model, device, pixels, w, h, left, top, scale, alph
   const mine = turn.then(async () => [await run(model, device, pixels, [0, 1, 2]), alpha ? await run(model, device, pixels, [3, 3, 3]) : null])
   turn = mine.catch(() => {})
   const fitting = (made) => {
-    while (made && made.side > 4 * model.tile) made = halved(made)
+    while (made && made.side > 2 * scale * model.tile) made = halved(made)
     return made
   }
   const [colors, clear] = (await mine).map(fitting)

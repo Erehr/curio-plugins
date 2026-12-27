@@ -17,9 +17,6 @@ async function best() {
   return adapter.features.has('shader-f16') && typeof Float16Array !== 'undefined' ? 'half' : 'full'
 }
 
-/** Whether the graphics card runs models in half precision. */
-export const onCard = async () => (await (device ??= best())) === 'half'
-
 const queue = []
 const workers = []
 const page = { busy: 0 }
@@ -58,7 +55,6 @@ async function work(worker, task, on) {
       // a page on another device has no origin, so its workers don't start
       inPage ??= import('./engine.js')
     } else if (on !== 'processor') {
-      if (task.model.cardOnly) throw new Error('The graphics card can\'t run this model')
       console.warn('The graphics card can\'t run this model, the processor does:', e.message)
       tooMuch.add(task.model.key)
       on = 'processor'
