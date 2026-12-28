@@ -6,7 +6,7 @@ Converts pictures between JPG, PNG, WebP and AVIF, or makes them smaller in the 
 
 1. Run `node get-lib.mjs` in this folder. It fetches the encoders into `lib/`, about 5 MB, which isn't in Git.
 2. In Curio go to **Settings › Plugins › Add plugin folder** and choose this folder. It needs a build after 1.5.0, whose `item.writeUrl` can change an asset's type. Set `min_curio` to that version once it is released.
-3. Select pictures and choose **Convert or compress** in their menu, or open **Converter** from the Plugins menu and drag pictures onto it.
+3. Select pictures and choose **Convert** in their menu, or open **Converter** from the Plugins menu and drag pictures onto it.
 
 ## How it works
 

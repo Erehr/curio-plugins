@@ -8,5 +8,5 @@
   "description": "Converts pictures between JPG, PNG, WebP and AVIF or makes their files smaller, with a comparison before saving.",
   "permissions": ["metadata.read", "files.read", "files.write", "ui"],
   "windows": [{ "id": "convert", "title": "Converter", "page": "index.html", "icon": "transform", "width": 1180, "height": 760, "multiple": false }],
-  "actions": [{ "id": "convert", "title": "Convert or compress", "icon": "transform", "where": ["item-menu", "toolbar"], "selection": "some", "kinds": ["image"], "opens": "convert" }]
+  "actions": [{ "id": "convert", "title": "Convert", "icon": "transform", "where": ["item-menu", "toolbar"], "selection": "some", "kinds": ["image"], "opens": "convert" }]
 }
