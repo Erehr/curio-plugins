@@ -58,7 +58,7 @@ Others tried:
 - A model always enlarges as many times as it was made for. Smaller sizes are scaled down from that, larger ones can't be chosen. **1×** cleans a picture without enlarging it.
 - A picture is enlarged in tiles, of which the comparison needs only those in view. Where too many are in view the difference couldn't be seen, so zooming in is asked for.
 - **Actual size** shows each pixel of the enlarged picture on one of the screen's.
-- The graphics card is used through WebGPU, in half precision where it can. Without WebGPU, as on Linux, the processor works on up to six tiles at once, about 25 times slower.
+- The graphics card is used through WebGPU, in half precision where it can. Without WebGPU, as on Linux, the processor works on up to six tiles at once, about 25 times slower. The line below the picture then says so.
 - JPG, PNG, WebP, AVIF, BMP and still GIF can be enlarged. GIF and BMP become PNG with **Same as original**. Animations are left as they are.
 - See-through pictures stay so, except as a JPG, where they are put on white.
 - The result can have 200 megapixels and 16,384 px on a side, as more takes gigabytes of memory. An AVIF can have 64 megapixels, since its encoder runs out of memory above that.

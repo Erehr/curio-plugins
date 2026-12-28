@@ -21,6 +21,12 @@ async function best() {
   return adapter.features.has('shader-f16') && typeof Float16Array !== 'undefined' ? 'half' : 'full'
 }
 
+let changed = null
+/** Whether the processor runs `model`. */
+export const isSlow = async (model) => tooMuch.has(model.key) || (await (device ??= best())) === 'processor'
+/** Has `f` called when the processor takes over from the graphics card. */
+export const onSlow = (f) => (changed = f)
+
 const queue = []
 const workers = new Set()
 const page = { busy: 0 }
@@ -67,6 +73,7 @@ function failed(e, one, worker, on) {
     else {
       console.warn('The graphics card can\'t run this model, the processor does:', e.message)
       tooMuch.add(one.task.model.key)
+      changed?.()
       // the graphics card may be lost to it for good
       if (worker !== page) end(worker)
     }

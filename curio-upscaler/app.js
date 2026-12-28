@@ -3,7 +3,7 @@ import { readMetadata, typeOf } from './js/metadata.js'
 import { FOLDER, modelOf, ownModels } from './js/models.js'
 import { isAnimated, LONGEST_SIDE, pixels, seeThrough, TURNS, turnsItself } from './js/picture.js'
 import { startWorker } from './js/start-worker.js'
-import { Enlarged, stepOf } from './js/tiles.js'
+import { Enlarged, isSlow, onSlow, stepOf } from './js/tiles.js'
 
 const curio = Curio.connect()
 const $ = (id) => document.getElementById(id)
@@ -250,9 +250,9 @@ async function preview() {
     if (compare.fitted) compare.fit()
   }
   if (tooLarge(image, typeFor(current))) return newSide(SKIPPED.large)
-  newSide(dims(image.width * scaleNow(), image.height * scaleNow()))
   enlarged = enlarge(open, model)
   const mine = enlarged
+  showSize()
   const { img } = compare.before
   compare.showPainted((ctx, { x, y, scale }) => {
     ctx.imageSmoothingQuality = 'high'
@@ -269,6 +269,15 @@ async function preview() {
   })
   look()
 }
+
+/** The size of the enlarged side, and the processor when it does the work, as that takes about 25 times as long. */
+async function showSize() {
+  const mine = enlarged
+  if (!mine) return
+  const slow = await isSlow(mine.model)
+  if (mine === enlarged) newSide(dims(mine.width, mine.height) + (slow ? ', on the processor' : ''))
+}
+onSlow(showSize)
 
 /** The tiles in view, those in the middle first. */
 function inView() {
