@@ -93,7 +93,7 @@ jobs:
             }
           }
           if (!any) notes += 'Maintenance release.\n\n'
-          notes += 'Unzip any plugin archive and choose the folder inside with **Add plugin folder** in Curio\'s **Settings › Plugins**, or copy it into Curio\'s plugins folder.\n'
+          notes += 'Download the ZIP file of a plugin and add it with **Add plugin › From ZIP file** in Curio\'s **Settings › Plugins**, or with **Add from ZIP file** in the Android app.\n'
           fs.writeFileSync('notes.md', notes)
           EOF
           cat notes.md
