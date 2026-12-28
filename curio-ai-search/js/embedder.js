@@ -16,6 +16,20 @@ T.env.fetch = async (url) => {
 }
 
 const IDLE_MS = 5 * 60_000
+// A run on the graphics card takes seconds even on a slow one, so one of two minutes doesn't end.
+// It is timed in steps, as the clock goes on while the computer sleeps.
+const STEP_MS = 5000
+const HANG_STEPS = 24
+
+/** What `work` gives; `hung` is called when it doesn't end, and gives the error. */
+function ending(work, hung) {
+  let timer
+  const hang = new Promise((_, reject) => {
+    let steps = 0
+    timer = setInterval(() => ++steps === HANG_STEPS && reject(hung()), STEP_MS)
+  })
+  return Promise.race([work, hang]).finally(() => clearInterval(timer))
+}
 
 /** `v` scaled to length 1. */
 function unit(v) {
@@ -64,6 +78,8 @@ export class Embedder {
     this.timer = null
     this.held = false
     this.average = null
+    // the error of a run that didn't end, after which the runtime takes no other
+    this.hung = null
   }
 
   /** Whether the model stays loaded, as loading takes seconds; let go, it is unloaded after a while without use. */
@@ -106,6 +122,8 @@ export class Embedder {
   /** Frees the graphics card's memory; the next use loads the model again. */
   async unload() {
     clearTimeout(this.timer)
+    // this would hang too
+    if (this.hung) return
     const net = this.net
     this.net = null
     await net?.then((n) => n.dispose()).catch(() => {})
@@ -114,10 +132,12 @@ export class Embedder {
   // one at a time: the runtime takes no second run while one is under way
   #turn(work) {
     const mine = this.busy.then(async () => {
+      if (this.hung) throw this.hung
       clearTimeout(this.timer)
       try {
         this.net ??= this.#load()
-        return await work(await this.net)
+        const net = await this.net
+        return await (this.model.card ? ending(work(net), () => (this.hung = new Error('The graphics card stopped answering. Restart Curio to go on.'))) : work(net))
       } catch (e) {
         // a failed load or a lost graphics card starts anew next time
         await this.unload()
