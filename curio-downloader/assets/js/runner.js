@@ -11,6 +11,8 @@ const RUN_SECONDS = 86400
 const YTDLP_TEXT = ['--no-color', '--encoding', 'utf-8']
 const GALLERY_TEXT = ['-o', 'output.stdout.encoding=utf-8', '-o', 'output.stderr.encoding=utf-8']
 const CHROMIUM_BROWSERS = new Set(['chrome', 'edge', 'vivaldi', 'brave', 'opera'])
+// other names of these sites, which one of the tools or both don't know
+const OTHER_NAMES = { 'instagr.am': 'www.instagram.com', 'vxtwitter.com': 'x.com', 'fxtwitter.com': 'x.com', 'fixupx.com': 'x.com', 'fixvx.com': 'x.com' }
 const AUDIO_CODECS = { opus: '[acodec^=opus]', aac: "[acodec~='^(mp4a|aac)']" }
 const MIXED_VIDEO_HOSTS = /(?:^|\.)(?:reddit\.com|redd\.it|twitter\.com|x\.com|instagram\.com|bsky\.app|tumblr\.com)$/i
 
@@ -113,7 +115,7 @@ function hostOf(raw) {
 function isRedditPost(raw) {
   try {
     const u = new URL(raw)
-    return /(?:^|\.)reddit\.com$/i.test(u.hostname) && /\/comments\//i.test(u.pathname)
+    return u.hostname === 'redd.it' || (/(?:^|\.)reddit\.com$/i.test(u.hostname) && /\/(?:comments|s)\//i.test(u.pathname))
   } catch {
     return false
   }
@@ -189,7 +191,7 @@ function inspectYouTubeUrl(raw) {
   try {
     const u = new URL(raw)
     const host = u.hostname.toLowerCase().replace(/^(?:www\.|m\.)/, '')
-    const isYt = host === 'youtube.com' || host === 'youtu.be' || host === 'music.youtube.com'
+    const isYt = host === 'youtube.com' || host === 'youtube-nocookie.com' || host === 'youtu.be' || host === 'music.youtube.com'
     if (!isYt) return { isYt: false, videoId: null, isAutoMix: false, isPlaylistPage: false, isRealPlaylist: false, isChannel: false, cleanSingleUrl: raw }
     let videoId = null
     if (host === 'youtu.be') videoId = u.pathname.split('/').filter(Boolean)[0] || null
@@ -852,9 +854,19 @@ async function runGalleryDl(data, settings, state) {
   await finishWith(id, finished, imported, seenFiles.size, log, useExtCookies ? '' : cookieBrowserOf(cfg), useExtCookies)
 }
 
-curio.on('plugin.download', async ({ data }) => {
-  const { id, handler, url } = data || {}
-  if (!id || !url) return
+/** `raw` at the site's main address when it names another one that shows the same. */
+function mainAddress(raw) {
+  const name = OTHER_NAMES[hostOf(raw).replace(/^www\./, '')]
+  if (!name) return raw
+  const u = new URL(raw)
+  u.host = name
+  return u.toString()
+}
+
+curio.on('plugin.download', async ({ data: given }) => {
+  const { id, handler } = given || {}
+  if (!id || !given.url) return
+  const data = { ...given, url: mainAddress(given.url) }
   const state = { job: null, cancelled: false }
   active.set(id, state)
   try {

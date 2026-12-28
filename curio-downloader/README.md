@@ -21,7 +21,7 @@ No separate binaries or runtimes are bundled: this plugin is pure HTML and JavaS
 ## Usage
 
 - Paste or drop links into the **Downloads** window, drop links onto Curio or send links from **Send to Curio**.
-- **Plugin** under **Download with** routes popular video, audio and gallery domains automatically while leaving regular web pages as bookmarks.
+- **Plugin** under **Download with** routes popular video, audio and gallery domains, including short links such as `redd.it` and `pin.it`, automatically while leaving regular web pages as bookmarks.
 - **Playlists and mixes:** real playlists split into separate rows in the **Downloads** window with individual progress, immediate per-video import and per-item retry. YouTube auto-generated Mix/Radio links (`list=RD...` / `start_radio=1`) stay single-video downloads.
 - **Audio cover art:** selecting `Audio only` or an audio format (`MP3`, `M4A`, `Opus`) embeds the video cover image directly into the audio file when FFmpeg is installed.
 - **Audio codec:** `Auto` keeps the best track a site offers, mostly Opus. `Prefer AAC` takes the one that also plays on Apple devices and older players. `M4A` and `Opus` files get a track of that kind where there is one, so nothing is converted.
