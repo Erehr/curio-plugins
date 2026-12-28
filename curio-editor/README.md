@@ -1,11 +1,11 @@
-# Editor
+# Editor (`curio.editor`)
 
 Adjusts the light, color and crop of one picture at a time. The original stays as it is unless saving over it is chosen. The plugin makes no connections.
 
 ## Install
 
-1. Run `node get-lib.mjs` in this folder. It fetches the encoders into `lib/`, about 4 MB, which isn't in Git.
-2. In Curio go to **Settings › Plugins › Add plugin folder** and choose this folder. It needs a build after 1.5.0, whose `item.writeUrl` can change an asset's type and save a file into a group, and which has `item.setMain`. Set `min_curio` to that version once it is released.
+1. Download `curio-editor-<version>.zip` from the [latest release](https://github.com/Erehr/curio-plugins/releases/latest).
+2. In Curio open **Settings › Plugins**, choose **Add plugin › From ZIP file** and select it.
 3. Choose **Edit** in the menu of a picture or in the viewer, or open **Editor** from the Plugins menu and drag a picture onto it.
 
 ## Use
@@ -55,6 +55,10 @@ After saving over the original, versions made from it earlier stay as files, wit
 ## How it works
 
 `js/engine.js` draws with the graphics card, `js/shaders.js` holds what it runs and `js/settings.js` turns the sliders into numbers for it. `js/adjust.js`, `js/masks.js`, `js/crop.js` and `js/looks.js` are the panels. Exposure and balance are computed in linear light. Highlights, shadows, clarity and dehaze use a small blurred copy that keeps edges, made once for each picture. The view and the saved file come from the same code, and without any change the result is the original pixel for pixel. A glow is made from the edited picture in small. On an RTX 2070 a picture of 12 megapixels takes up to 15 ms for the view and 90 ms for the pixels of the file.
+
+## Development
+
+`lib/` holds the encoders, as `node get-lib.mjs` downloads them at fixed versions and checks them by their hashes. The script is only needed to change a version.
 
 ## Credits
 

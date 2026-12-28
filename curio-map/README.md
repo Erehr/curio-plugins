@@ -1,11 +1,11 @@
-# Map
+# Map (`curio.map`)
 
-Shows photos on a world map by the location in their files. The map is on this computer, so nothing is sent or fetched while looking at it. The only connection the plugin makes is the download of street maps, when asked for.
+Shows photos on a world map by the location in their files. The map comes with the plugin, so nothing is sent or fetched while looking at it. The only connection the plugin makes is the download of street maps, when asked for.
 
 ## Install
 
-1. Run `node get-lib.mjs` in this folder. It fetches MapLibre and the other libraries into `lib/`, and cuts the world map of 15 MB out of OpenStreetMap's data. `lib/` isn't in Git.
-2. In Curio go to **Settings › Plugins › Add plugin folder** and choose this folder. It needs a build after 1.5.0, with `views[].query`, `item.values`, `view.cards`, `view.setDisplay`, `selection.menu` and `plugin.data.fileUrl`. Set `min_curio` to that version once it is released.
+1. Download `curio-map-<version>.zip` from the [latest release](https://github.com/Erehr/curio-plugins/releases/latest).
+2. In Curio open **Settings › Plugins**, choose **Add plugin › From ZIP file** and select it.
 3. Open **Map** in the sidebar.
 
 ## How it works
@@ -31,6 +31,10 @@ Shows photos on a world map by the location in their files. The map is on this c
 | `js/streets.js` | The downloaded street maps |
 | `app.js` | The view |
 | `settings.js` | The street maps in Settings |
+
+## Development
+
+`lib/` holds MapLibre and the other libraries at fixed versions, and the world map of 15 MB cut out of OpenStreetMap's data. `node get-lib.mjs` makes it anew.
 
 ## Licenses
 

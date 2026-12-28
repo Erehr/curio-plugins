@@ -1,11 +1,11 @@
-# Upscaler
+# Upscaler (`curio.upscaler`)
 
-Enlarges pictures 2, 3 or 4 times with models that run on this computer. The result is compared with the original before anything is saved, in the same four ways as in **Duplicates**. The plugin makes no connections.
+Enlarges pictures 2, 3 or 4 times with models that run on the computer. The result is compared with the original before anything is saved, in the same four ways as in **Duplicates**. The plugin makes no connections.
 
 ## Install
 
-1. Run `node get-lib.mjs` in this folder. It fetches ONNX Runtime, the models and the encoders into `lib/`, about 45 MB, which isn't in Git.
-2. In Curio go to **Settings › Plugins › Add plugin folder** and choose this folder. It needs a build after 1.5.0, whose `item.writeUrl` can change an asset's type and which has `plugin.data.reveal`. Set `min_curio` to that version once it is released.
+1. Download `curio-upscaler-<version>.zip` from the [latest release](https://github.com/Erehr/curio-plugins/releases/latest).
+2. In Curio open **Settings › Plugins**, choose **Add plugin › From ZIP file** and select it.
 3. Select pictures and choose **Upscale** in their menu, or open **Upscaler** from the Plugins menu and drag pictures onto it.
 
 ## Models
@@ -80,3 +80,11 @@ Others tried:
 | `js/encoders.js`, `js/metadata.js`, `js/picture.js`, `js/tiff.js` | Pictures and their metadata read and written |
 
 `encoders.js`, `metadata.js`, `picture.js`, `start-worker.js` and `tiff.js` are the same in `curio-converter` and `curio-editor`, `compare.js` in `curio-converter`, `file.js` and `file-worker.js` in `curio-editor`. A change belongs in all of them.
+
+## Development
+
+`lib/` holds ONNX Runtime, the models and the encoders, as `node get-lib.mjs` downloads them at fixed versions and checks them by their hashes. The script is only needed to change a version.
+
+## Licenses
+
+The models are by Hermes Reisner under CC BY 4.0, ONNX Runtime is under the MIT License. These and the licenses of the encoders are in `lib/`.

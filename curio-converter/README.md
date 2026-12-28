@@ -1,11 +1,11 @@
-# Converter
+# Converter (`curio.converter`)
 
-Converts pictures between JPG, PNG, WebP and AVIF, or makes them smaller in the format they have. The result is compared with the original before anything is saved, in the same four ways as in **Duplicates**.
+Converts pictures between JPG, PNG, WebP and AVIF, or makes them smaller in the format they have. The result is compared with the original before anything is saved, in the same four ways as in **Duplicates**. The plugin makes no connections.
 
 ## Install
 
-1. Run `node get-lib.mjs` in this folder. It fetches the encoders into `lib/`, about 5 MB, which isn't in Git.
-2. In Curio go to **Settings › Plugins › Add plugin folder** and choose this folder. It needs a build after 1.5.0, whose `item.writeUrl` can change an asset's type. Set `min_curio` to that version once it is released.
+1. Download `curio-converter-<version>.zip` from the [latest release](https://github.com/Erehr/curio-plugins/releases/latest).
+2. In Curio open **Settings › Plugins**, choose **Add plugin › From ZIP file** and select it.
 3. Select pictures and choose **Convert** in their menu, or open **Converter** from the Plugins menu and drag pictures onto it.
 
 ## How it works
@@ -43,3 +43,11 @@ Converts pictures between JPG, PNG, WebP and AVIF, or makes them smaller in the 
 | `js/compare.js` | The comparison |
 
 `encoders.js`, `metadata.js`, `picture.js`, `start-worker.js` and `tiff.js` are the same in `curio-upscaler` and `curio-editor`, `compare.js` in `curio-upscaler`. A change belongs in all of them.
+
+## Development
+
+`lib/` holds the encoders, as `node get-lib.mjs` downloads them at fixed versions and checks them by their hashes. The script is only needed to change a version.
+
+## Licenses
+
+Encoders: [jpegli-wasm](https://www.npmjs.com/package/@winrisef/jpegli-wasm), [jSquash](https://github.com/jamsinclair/jSquash) for MozJPEG, OxiPNG, WebP and AVIF, and libimagequant. Their licenses are in `lib/`.

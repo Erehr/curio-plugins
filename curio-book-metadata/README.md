@@ -32,6 +32,6 @@ The plugin contacts only the hosts in `plugin.json`'s `network` list, through Cu
 - `js/clean.js`: the chapter cleanup. `js/apply.js`: the rewrite and Curio's updates.
 - `js/zip.js`: zip reading and writing on the browser's own deflate.
 
-## Loading in Curio
+## Install
 
-Open **Settings › Plugins › Add plugin folder** and choose `curio-book-metadata`. Select EPUBs and choose **Fetch book metadata**, or open the window and drag EPUBs in or choose **Add from folder…**.
+Download `curio-book-metadata-<version>.zip` from the [latest release](https://github.com/Erehr/curio-plugins/releases/latest). In Curio open **Settings › Plugins**, choose **Add plugin › From ZIP file** and select it. Select EPUBs and choose **Fetch book metadata**, or open the window and drag EPUBs in or choose **Add from folder…**.

@@ -1,21 +1,23 @@
 # Curio Downloader (`curio.downloader`)
 
-Official downloader plugin for [Curio](https://github.com/Erehr/curio). Routes supported video, audio and image gallery links directly into Curio's **Downloads** window using the system's `yt-dlp` and `gallery-dl` installations.
+Official downloader plugin for [Curio](https://github.com/Erehr/curio). Routes supported video, audio and image gallery links directly into Curio's **Downloads** window, with the `yt-dlp` and `gallery-dl` installed on the computer or with copies of its own.
 
 ## Requirements
 
-Install the tools to use and make sure Curio detects them in **Settings › Plugins › Tools** (or locate their executables manually there):
+These programs do the work. Curio finds installed ones by itself, and they can be located by hand in **Settings › Plugins › Tools**:
 
 - **yt-dlp** for video and audio sites (YouTube, Vimeo, Twitch, TikTok, Facebook, RedNote, SoundCloud, Bandcamp, Bilibili, Streamable and more).
 - **FFmpeg** (optional, recommended for `yt-dlp` when merging high-resolution video and audio streams or converting audio formats).
 - **gallery-dl** 1.30 or later for image galleries and social sites (Pixiv, X/Twitter, Instagram, ArtStation, DeviantArt, Danbooru, Gelbooru, Tumblr, Pinterest, Bluesky, Reddit and more).
 
-No separate binaries or runtimes are bundled: this plugin is pure HTML and JavaScript running inside Curio's cross-platform plugin runtime on Windows, macOS and Linux.
+Without an installation, **Download** in the plugin's settings (**Settings › Plugins › Downloader**) or in the **Downloads** window gets yt-dlp or gallery-dl from its own project, checked by its published hash. yt-dlp comes with QuickJS, which YouTube needs. **Update** and **Remove** are beside it. Nothing is downloaded or checked for updates until a button is pressed, and an installed program stays the default.
+
+No programs are bundled with the plugin, which is HTML and JavaScript on Windows, macOS and Linux. Android can't run it. On [`curio-server`](https://erehr.github.io/curio/features/libraries/server/#programs-for-plugins) the programs go in the `tools` folder.
 
 ## Installation
 
-1. Open **Settings › Plugins** in Curio.
-2. Click **Add plugin** and select this `curio-downloader` folder.
+1. Download `curio-downloader-<version>.zip` from the [latest release](https://github.com/Erehr/curio-plugins/releases/latest).
+2. In Curio open **Settings › Plugins**, choose **Add plugin › From ZIP file** and select it.
 3. Open **Menu › Downloads** (or **+ › Import from links**) to configure `yt-dlp` and `gallery-dl` options, adjust speed limits or toggle either downloader on and off.
 
 ## Usage
