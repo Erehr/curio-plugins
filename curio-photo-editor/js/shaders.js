@@ -272,6 +272,8 @@ void main() {
   vec3 c = drawn.rgb;
   float before = stops(c);
   if (quietLight > 0.0 || quietColor > 0.0) c = quiet(p, c, before);
+  // what follows finds details by this, so the noise isn't taken for one
+  if (quietLight > 0.0) before = stops(c);
 
   if (dehaze != 0.0) {
     float veil = clamp(min(texture(haze, p / sourceSize).b, min(c.r / air.r, min(c.g / air.g, c.b / air.b))), 0.0, 1.0);
