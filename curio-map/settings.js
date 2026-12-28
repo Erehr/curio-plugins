@@ -7,7 +7,7 @@ const failed = (e) => curio.ui.notify({ text: e.message, kind: 'error' })
 const streets = async () => (await curio.plugin.data.list()).filter((f) => f.name.startsWith('streets/'))
 async function draw() {
   const bytes = (await streets()).reduce((n, f) => n + f.size, 0)
-  $('streets').textContent = bytes ? `${Math.max(1, Math.round(bytes / 1e6)).toLocaleString()} MB on this computer` : 'None downloaded. The Map view offers the download.'
+  $('streets').textContent = bytes ? `${Math.max(1, Math.round(bytes / 1e6)).toLocaleString()} MB on this device` : 'None downloaded. The Map view offers the download.'
   $('remove').hidden = !bytes
 }
 

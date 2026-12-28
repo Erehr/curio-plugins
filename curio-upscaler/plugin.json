@@ -5,7 +5,7 @@
   "min_curio": "1.5.0",
   "author": "Curio",
   "icon": "photo-up",
-  "description": "Enlarges pictures 2, 3 or 4 times with models for photos, illustrations and anime that run on this computer, with a comparison before saving.",
+  "description": "Enlarges pictures 2, 3 or 4 times with models for photos, illustrations and anime that run on this device, with a comparison before saving.",
   "permissions": ["metadata.read", "files.read", "files.write", "ui"],
   "windows": [{ "id": "upscale", "title": "Upscaler", "page": "index.html", "icon": "photo-up", "width": 1180, "height": 760, "multiple": false }],
   "actions": [{ "id": "upscale", "title": "Upscale", "icon": "photo-up", "where": ["item-menu", "toolbar"], "selection": "some", "kinds": ["image"], "opens": "upscale" }]
