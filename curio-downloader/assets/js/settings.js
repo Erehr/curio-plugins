@@ -18,6 +18,8 @@ function button(label, act) {
 }
 
 function stateOf(tool) {
+  // not known yet, with room for the line it gets
+  if (tool.pending) return '\u00a0'
   if (tool.job) return t('downloader.tools.downloading', { size: progress.get(tool.job) ?? '' }).trim()
   const { error, newest } = notes.get(tool.name) ?? {}
   if (error) return error
@@ -49,7 +51,7 @@ function row(tool) {
   state.textContent = stateOf(tool)
   text.append(name, state)
   if (tool.job) buttons.append(button(t('downloader.tools.cancel'), () => cancel(tool)))
-  else if (!tool.chosen) {
+  else if (!tool.chosen && !tool.pending) {
     if (tool.downloadable) buttons.append(button(t(`downloader.tools.${tool.own ? 'update' : 'download'}`), () => download(tool)))
     if (tool.own) buttons.append(button(t('downloader.tools.remove'), () => remove(tool)))
   }
@@ -82,4 +84,9 @@ curio.on('job.started', draw)
 window.addEventListener('focus', draw)
 
 await ready
-await draw()
+// shown once filled in, but the first look for the programs runs each of them, which can take seconds
+const first = draw()
+await Promise.race([first, new Promise((ok) => setTimeout(ok, 200))]).catch(() => {})
+if (!document.querySelector('.option')) document.body.replaceChildren(...NAMES.map((name) => row({ name, title: name, pending: true })))
+document.body.hidden = false
+await first
