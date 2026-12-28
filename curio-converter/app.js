@@ -187,7 +187,7 @@ async function preview() {
     await compare.showAfter(shown.url)
     if (mine.signal.aborted) return
     compare.say('')
-    sides.querySelector('.new').textContent = `${nameOf(out.type)}, ${out.width !== it.width ? `${out.width} × ${out.height}, ` : ''}${fmtSize(blob.size)}, ${change(it.size, blob.size)}`
+    sides.querySelector('.new').textContent = `${nameOf(out.type)}, ${out.width !== it.width ? `${out.width} × ${out.height}, ` : ''}${fmtSize(blob.size)}, ${change(it.size, blob.size)}${out.left.length ? `, without ${out.left.join(', ')}` : ''}`
   } catch (e) {
     if (!mine.signal.aborted) sides.querySelector('.new').textContent = e.message
   } finally {
