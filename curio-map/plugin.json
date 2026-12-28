@@ -1,8 +1,8 @@
 {
   "id": "curio.map",
   "name": "Map",
-  "version": "0.1.0",
-  "min_curio": "1.5.0",
+  "version": "1.6.0",
+  "min_curio": "1.6.0",
   "author": "Curio",
   "icon": "map-2",
   "description": "Shows photos on a world map by the location in their files. The map works without internet, and street detail around the photos can be downloaded once.",

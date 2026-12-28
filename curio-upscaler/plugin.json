@@ -1,8 +1,8 @@
 {
   "id": "curio.upscaler",
   "name": "Upscaler",
-  "version": "0.1.0",
-  "min_curio": "1.5.0",
+  "version": "1.6.0",
+  "min_curio": "1.6.0",
   "author": "Curio",
   "icon": "photo-up",
   "description": "Enlarges pictures 2, 3 or 4 times with models for photos, illustrations and anime that run on this device, with a comparison before saving.",

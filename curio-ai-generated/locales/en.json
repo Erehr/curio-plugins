@@ -1,7 +1,7 @@
 {
   "manifest": {
     "name": "AI generation",
-    "description": "Shows prompts and settings for AI-generated pictures and videos, plus metadata, previews and Civitai downloads for images and models.",
+    "description": "Shows prompts and settings of AI-generated pictures and videos, with model previews and Civitai downloads.",
     "fields": {
       "artist": {
         "label": "Artist"

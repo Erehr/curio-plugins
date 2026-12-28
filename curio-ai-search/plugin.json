@@ -1,8 +1,8 @@
 {
   "id": "curio.ai-search",
   "name": "AI search",
-  "version": "0.1.0",
-  "min_curio": "1.5.0",
+  "version": "1.6.0",
+  "min_curio": "1.6.0",
   "author": "Curio",
   "icon": "sparkles",
   "description": "Finds assets by what they show and by the meaning of their names, notes, tags, folders and links, across languages, with a model that runs on this device. Not available on curio-server.",
