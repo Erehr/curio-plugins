@@ -100,7 +100,8 @@ function rule(t) {
   if (any(t, 'CheckpointLoaderSimple', 'CheckpointLoader', 'CheckpointLoader|pysssss', 'ImageOnlyCheckpointLoader')) return loader('ckpt_name')
   if (any(t, 'UNETLoader', 'Load Diffusion Model', 'UnetLoaderGGUF', 'UnetLoaderGGUFAdvanced')) return loader('unet_name')
   if (t === 'CLIPSetLastLayer') return { clip_skip: CLIP_SKIP }
-  if (any(t, 'VAELoader', 'WanVideoVAELoader', 'WanVideoTinyVAELoader')) return { vae: K('vae_name') }
+  if (t === 'VAELoader') return { vae: K('vae_name') }
+  if (any(t, 'WanVideoVAELoader', 'WanVideoTinyVAELoader')) return { vae: K('model_name') }
   if (any(t, 'CLIPLoader', 'DualCLIPLoader', 'TripleCLIPLoader', 'TripleClipLoader', 'QuadrupleCLIPLoader', 'QuadrupleClipLoader', 'CLIPLoaderGGUF', 'ClipLoaderGGUF', 'DualCLIPLoaderGGUF', 'DualClipLoaderGGUF', 'TripleCLIPLoaderGGUF', 'TripleClipLoaderGGUF', 'QuadrupleClipLoaderGGUF')) return {}
 
   if (any(t, 'CLIPTextEncode', 'CLIPTextEncodeSDXLRefiner', 'smZ CLIPTextEncode', 'BNK_CLIPTextEncodeAdvanced', 'Prompt (LoraManager)')) return textRule(text, text)
@@ -151,7 +152,7 @@ function rule(t) {
   if (t === 'WanVideoLoraSelectByName') return lorasRule({ inline: ['lora_name', 'strength', null] })
   if (t === 'WanVideoLoraSelectMulti') return lorasRule('wanMulti')
   if (any(t, 'LoadWanVideoT5TextEncoder', 'LoadWanVideoClipTextEncoder')) return {}
-  if (t === 'WanVideoSampler') return { seed: K('seed'), steps: K('steps'), cfg: K('cfg'), shift: K('shift'), denoise: K('denoise_strength'), scheduler: K('scheduler') }
+  if (any(t, 'WanVideoSampler', 'WanVideoSamplerSettings')) return { seed: K('seed'), steps: K('steps'), cfg: K('cfg'), shift: K('shift'), denoise: K('denoise_strength'), scheduler: K('scheduler') }
   if (t === 'WanVideo Sampler') return { seed: K('seed'), steps: K('steps'), cfg: K('cfg'), shift: K('shift'), denoise: K('denoise'), scheduler: K('scheduler') }
   if (any(t, 'ZSamplerTurbo //ZImagePowerNodes', 'ZSamplerTurboAdvanced //ZImagePowerNodes')) return { seed: K('seed'), steps: K('steps'), denoise: K('denoise') }
   if (t === 'ErePromptLoraLoader') return lorasRule('ere')
@@ -168,7 +169,7 @@ function samplerInputs(t) {
   if (t === 'SamplerCustomAdvanced') return ['guider', 'guider']
   if (SEARGE.has(t)) return ['base_positive', 'base_negative']
   if (t === 'FluxSettingsNode') return ['conditioning', 'conditioning']
-  if (t === 'WanVideoSampler') return ['text_embeds', 'text_embeds']
+  if (any(t, 'WanVideoSampler', 'WanVideoSamplerSettings', 'WanVideoSamplerv2')) return ['text_embeds', 'text_embeds']
   return null
 }
 
