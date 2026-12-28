@@ -96,7 +96,7 @@
     { "key": "trigger_words", "label": "Trigger words", "type": "multi_select", "widget": "chips", "description": "Words that activate a LoRA" }
   ],
   "extractors": [
-    { "id": "pictures", "version": 2,
+    { "id": "pictures", "version": 3,
       "exts": ["png", "jpg", "jpeg", "jfif", "tif", "tiff", "webp", "heic", "heif", "avif", "dng", "nef", "cr2", "arw"],
       "page": "extract.html",
       "fields": ["prompt", "negative_prompt", "model", "model_hash", "vae", "lora", "lora_strength", "sampler", "scheduler", "steps", "cfg", "seed", "denoise", "clip_skip", "software"] },

@@ -69,8 +69,9 @@ export function fromTextChunks(chunks, parsed = null) {
   if (p !== undefined && !out.length) {
     // some tools put the whole graph where A1111 puts its text
     if (pGraph) out.push(...parseComfy(pGraph))
-    else if (!pParsed) out.push(...parseA1111(p))
+    else out.push(...(pParsed ? parseSwarm(pParsed.value) : parseA1111(p)))
   }
+  if (!out.length && 'invokeai_metadata' in chunks) out.push(...parseInvoke(parsedOf('invokeai_metadata')?.value))
   // a workflow tells only the software: ComfyUI takes the graph from the file itself, and stored it costs tens of KB an item
   if (workflow && !out.some(([k]) => k === 'software')) out.push(['software', 'ComfyUI'])
   if ('Comment' in chunks) {
@@ -128,7 +129,7 @@ function fromComment(text) {
   const parsed = tryParseJson(text)
   const g = parsed ? asComfyGraph(parsed.value) : null
   if (g) return parseComfy(g)
-  if (parsed) return []
+  if (parsed) return parseSwarm(parsed.value)
   const out = parseA1111(text)
   return out.some(([k]) => isSetting(k)) ? out : []
 }
@@ -292,6 +293,38 @@ export function parseComfy(graph) {
   if (g.loras.length) out.push(['lora', g.loras.map(([n]) => displayName(n))], ['lora_strength', g.loras.map(([, s]) => rounded(s))])
   if (out.length) out.push(['software', 'ComfyUI'])
   return out
+}
+
+/** The pairs that have a value, with their LoRAs as `[name, strength]` and what made them; nothing where all are missing. */
+function pairsOf(pairs, loras, software) {
+  const out = pairs.filter(([, v]) => v !== null && v !== undefined && v !== '')
+  if (loras.length) out.push(['lora', loras.map(([n]) => displayName(n))], ['lora_strength', loras.map(([, s]) => rounded(s))])
+  if (out.length) out.push(['software', software])
+  return out
+}
+const number = (v) => (typeof v === 'number' ? rounded(v) : num(v))
+const seedOf = (v) => (v === undefined || v === null ? null : String(v))
+
+/** SwarmUI's parameters, where a number may be text and a list `a,b`. */
+function parseSwarm(v) {
+  const p = v?.sui_image_params
+  if (!p || typeof p !== 'object') return []
+  const list = (x) => (Array.isArray(x) ? x : typeof x === 'string' ? x.split(',') : []).map((y) => String(y).trim()).filter(Boolean)
+  const weights = list(p.loraweights)
+  const loras = list(p.loras).map((name, i) => [name, num(weights[i]) ?? 1])
+  const vae = ['Automatic', 'None'].includes(p.vae) ? null : p.vae
+  // layers are counted from the end: -2
+  const clip = number(p.clipstopatlayer)
+  return pairsOf([['prompt', p.prompt], ['negative_prompt', p.negativeprompt], ['steps', number(p.steps)], ['cfg', number(p.cfgscale)], ['seed', seedOf(p.seed)], ['sampler', p.sampler], ['scheduler', p.scheduler], ['denoise', number(p.initimagecreativity)], ['clip_skip', clip && Math.abs(clip)], ['model', p.model && displayName(p.model)], ['vae', vae && displayName(vae)]], loras, 'SwarmUI')
+}
+
+/** InvokeAI's metadata. Its scheduler is what others call the sampler, and it counts the CLIP layers left out, one less than others. */
+function parseInvoke(v) {
+  if (!v || typeof v !== 'object') return []
+  // named otherwise before version 4
+  const nameOf = (m) => m?.name ?? m?.model_name
+  const loras = (Array.isArray(v.loras) ? v.loras : []).map((l) => [nameOf(l.model ?? l.lora), number(l.weight) ?? 1]).filter(([n]) => n)
+  return pairsOf([['prompt', v.positive_prompt], ['negative_prompt', v.negative_prompt], ['steps', number(v.steps)], ['cfg', number(v.cfg_scale)], ['seed', seedOf(v.seed)], ['sampler', v.scheduler], ['denoise', number(v.strength)], ['clip_skip', v.clip_skip ? v.clip_skip + 1 : null], ['model', nameOf(v.model) && displayName(nameOf(v.model))], ['vae', nameOf(v.vae) && displayName(nameOf(v.vae))]], loras, 'InvokeAI')
 }
 
 function parseNovelai(v, software) {
