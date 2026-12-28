@@ -69,14 +69,14 @@ export function fromTextChunks(chunks, parsed = null) {
   if (p !== undefined && !out.length) {
     // some tools put the whole graph where A1111 puts its text
     if (pGraph) out.push(...parseComfy(pGraph))
-    else out.push(...(pParsed ? parseSwarm(pParsed.value) : parseA1111(p)))
+    else out.push(...(pParsed ? parseParameters(pParsed.value) : parseA1111(p)))
   }
   if (!out.length && 'invokeai_metadata' in chunks) out.push(...parseInvoke(parsedOf('invokeai_metadata')?.value))
   // a workflow tells only the software: ComfyUI takes the graph from the file itself, and stored it costs tens of KB an item
   if (workflow && !out.some(([k]) => k === 'software')) out.push(['software', 'ComfyUI'])
   if ('Comment' in chunks) {
     const comment = parsedOf('Comment')
-    if (comment) out.push(...parseNovelai(comment.value, chunks.Software))
+    if (comment) out.push(...(isFooocus(comment.value) ? parseFooocus(comment.value) : parseNovelai(comment.value, chunks.Software)))
   }
   // image editors name themselves here too
   if (out.length && chunks.Software) out.push(['software', chunks.Software])
@@ -110,7 +110,8 @@ export function fromExif(tags) {
     }
   }
   if (Object.keys(chunks).length) out.push(...fromTextChunks(chunks, parsed))
-  const comments = [tags.UserComment, tags.XPComment]
+  // Fooocus puts its comment beside the main tags, where 0x9286 has no name
+  const comments = [tags.UserComment, tags['0x9286'], tags.XPComment]
   if (!taken.has('ImageDescription')) comments.push(tags.ImageDescription?.replace(/^"|"$/g, '').trim())
   for (const c of comments.filter((c) => typeof c === 'string')) {
     const found = fromComment(c)
@@ -129,7 +130,7 @@ function fromComment(text) {
   const parsed = tryParseJson(text)
   const g = parsed ? asComfyGraph(parsed.value) : null
   if (g) return parseComfy(g)
-  if (parsed) return parseSwarm(parsed.value)
+  if (parsed) return parseParameters(parsed.value)
   const out = parseA1111(text)
   return out.some(([k]) => isSetting(k)) ? out : []
 }
@@ -209,20 +210,24 @@ export function parseA1111(text) {
   const settingsAt = last >= 0 && isSettingsLine(lines[last]) ? last : lines.findLastIndex((l, i) => l.startsWith('Steps: ') && /^(Negative )?Template: /.test(lines[i + 1] ?? ''))
   const body = lines.slice(0, settingsAt < 0 ? lines.length : settingsAt)
   const negAt = body.findIndex((l) => l.trimStart().slice(0, 16).toLowerCase() === 'negative prompt:')
-  const prompt = body.slice(0, negAt < 0 ? body.length : negAt).join('\n').trim()
-  const negative = negAt < 0 ? '' : body.slice(negAt).join('\n').trimStart().slice(16).trim()
+  let prompt = body.slice(0, negAt < 0 ? body.length : negAt).join('\n').trim()
+  let negative = negAt < 0 ? '' : body.slice(negAt).join('\n').trimStart().slice(16).trim()
   const settings = settingsAt < 0 ? [] : parseSettings(lines[settingsAt])
   const map = new Map(settings.map(([k, v]) => [k.toLowerCase(), v]))
   const get = (keys) => {
     for (const k of keys) if (map.has(k)) return map.get(k) || null
     return null
   }
+  // Fooocus mixes the texts of its styles into the prompts and keeps what was typed among the settings
+  if (map.get('raw prompt')) {
+    prompt = map.get('raw prompt')
+    negative = map.get('raw negative prompt') ?? ''
+  }
   if (prompt) out.push(['prompt', prompt])
   if (negative) out.push(['negative_prompt', negative])
   const number = (keys) => num(get(keys))
   const version = get(['version'])
   const model = get(['model'])
-  const vae = get(['vae'])
   for (const [key, v] of [
     ['steps', number(['steps'])],
     ['sampler', get(['sampler'])],
@@ -233,7 +238,7 @@ export function parseA1111(text) {
     ['clip_skip', number(['clip skip'])],
     ['model', model && displayName(model)],
     ['model_hash', get(['model hash'])],
-    ['vae', vae && displayName(vae)],
+    ['vae', vaeName(get(['vae']))],
     // A1111 and its forks give a tag like v1.10.1, other programs their name: "ComfyUI", "Fooocus v2.5.5"
     ['software', version && (/^[A-Z]/.test(version) ? version : `Stable Diffusion WebUI ${version}`)],
   ]) {
@@ -251,6 +256,11 @@ export function parseA1111(text) {
     else e[2] = num(v) ?? 1
   }
   numbered.sort((a, b) => a[0] - b[0])
+  // Fooocus: "name: 0.5, other: 1"
+  for (const part of (get(['lora weights']) ?? '').split(', ')) {
+    const at = part.lastIndexOf(': ')
+    if (at > 0) numbered.push([0, part.slice(0, at), num(part.slice(at + 2)) ?? 1])
+  }
   const seen = new Set()
   const loras = []
   const strengths = []
@@ -304,6 +314,11 @@ function pairsOf(pairs, loras, software) {
 }
 const number = (v) => (typeof v === 'number' ? rounded(v) : num(v))
 const seedOf = (v) => (v === undefined || v === null ? null : String(v))
+/** The VAE's name, `null` where a program names its way of saying the model's own. */
+const vaeName = (v) => (!v || ['Automatic', 'None', 'Default (model)'].includes(v) ? null : displayName(v))
+
+/** The settings programs keep as JSON where A1111 puts its text. */
+const parseParameters = (v) => (isFooocus(v) ? parseFooocus(v) : parseSwarm(v))
 
 /** SwarmUI's parameters, where a number may be text and a list `a,b`. */
 function parseSwarm(v) {
@@ -312,10 +327,9 @@ function parseSwarm(v) {
   const list = (x) => (Array.isArray(x) ? x : typeof x === 'string' ? x.split(',') : []).map((y) => String(y).trim()).filter(Boolean)
   const weights = list(p.loraweights)
   const loras = list(p.loras).map((name, i) => [name, num(weights[i]) ?? 1])
-  const vae = ['Automatic', 'None'].includes(p.vae) ? null : p.vae
   // layers are counted from the end: -2
   const clip = number(p.clipstopatlayer)
-  return pairsOf([['prompt', p.prompt], ['negative_prompt', p.negativeprompt], ['steps', number(p.steps)], ['cfg', number(p.cfgscale)], ['seed', seedOf(p.seed)], ['sampler', p.sampler], ['scheduler', p.scheduler], ['denoise', number(p.initimagecreativity)], ['clip_skip', clip && Math.abs(clip)], ['model', p.model && displayName(p.model)], ['vae', vae && displayName(vae)]], loras, 'SwarmUI')
+  return pairsOf([['prompt', p.prompt], ['negative_prompt', p.negativeprompt], ['steps', number(p.steps)], ['cfg', number(p.cfgscale)], ['seed', seedOf(p.seed)], ['sampler', p.sampler], ['scheduler', p.scheduler], ['denoise', number(p.initimagecreativity)], ['clip_skip', clip && Math.abs(clip)], ['model', p.model && displayName(p.model)], ['vae', vaeName(p.vae)]], loras, 'SwarmUI')
 }
 
 /** InvokeAI's metadata. Its scheduler is what others call the sampler, and it counts the CLIP layers left out, one less than others. */
@@ -325,6 +339,26 @@ function parseInvoke(v) {
   const nameOf = (m) => m?.name ?? m?.model_name
   const loras = (Array.isArray(v.loras) ? v.loras : []).map((l) => [nameOf(l.model ?? l.lora), number(l.weight) ?? 1]).filter(([n]) => n)
   return pairsOf([['prompt', v.positive_prompt], ['negative_prompt', v.negative_prompt], ['steps', number(v.steps)], ['cfg', number(v.cfg_scale)], ['seed', seedOf(v.seed)], ['sampler', v.scheduler], ['denoise', number(v.strength)], ['clip_skip', v.clip_skip ? v.clip_skip + 1 : null], ['model', nameOf(v.model) && displayName(nameOf(v.model))], ['vae', nameOf(v.vae) && displayName(nameOf(v.vae))]], loras, 'InvokeAI')
+}
+
+const isFooocus = (v) => [v?.version, v?.software].some((x) => typeof x === 'string' && /^(Ruined)?Fooocus/.test(x))
+
+/** Fooocus and its forks RuinedFooocus and Fooocus-MRE, each with its own names for the settings. */
+function parseFooocus(v) {
+  let loras
+  if (v.software === 'RuinedFooocus') {
+    // [hash, "0.5 - name"]
+    loras = (Array.isArray(v.loras) ? v.loras : []).map((l) => /^(\S+) - (.+)$/s.exec(l?.[1])).filter(Boolean).map(([, weight, name]) => [name, num(weight) ?? 1])
+  } else if (v.software) {
+    loras = [1, 2, 3, 4, 5].map((n) => [v[`l${n}`], number(v[`w${n}`]) ?? 1])
+  } else {
+    // [name, weight, hash]
+    loras = (Array.isArray(v.loras) ? v.loras : []).map((l) => [l?.[0], number(l?.[1]) ?? 1])
+  }
+  loras = loras.filter(([n]) => typeof n === 'string' && n && n !== 'None')
+  const model = v.base_model ?? v.base_model_name
+  const clip = number(v.clip_skip ?? v.base_clip_skip)
+  return pairsOf([['prompt', v.prompt ?? v.Prompt], ['negative_prompt', v.negative_prompt ?? v.Negative], ['steps', number(v.steps)], ['cfg', number(v.guidance_scale ?? v.cfg)], ['seed', seedOf(v.seed)], ['sampler', v.sampler ?? v.sampler_name], ['scheduler', v.scheduler], ['denoise', number(v.denoise)], ['clip_skip', clip && Math.abs(clip)], ['model', model && displayName(model)], ['model_hash', v.base_model_hash], ['vae', vaeName(v.vae)]], loras, v.software ?? v.version)
 }
 
 function parseNovelai(v, software) {
