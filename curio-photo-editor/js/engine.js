@@ -2,8 +2,9 @@
 // What needs a pixel's surroundings (highlights, shadows, clarity, haze) comes from small maps made once for each picture. No setting changes them.
 import { context, draw, free, program, set, target, texture } from './gl.js'
 import { canvasOf } from './picture.js'
-import { BLUR, COPY, DEVELOP, FIT, JOIN, LOWEST, MEASURE } from './shaders.js'
-import { forShader, geometry } from './settings.js'
+import { linear, toLab } from './color.js'
+import { BLUR, BOTH, BRIGHT, COPY, DEVELOP, FIT, JOIN, LOWEST, MEASURE } from './shaders.js'
+import { beforeGlow, defaults, forShader, geometry, WHOLE } from './settings.js'
 
 const MAP_SIDE = 1024
 /** The surroundings highlights and shadows look at, and those of clarity: how wide in parts of the map's side, and how strong an edge has to be to be kept. */
@@ -11,6 +12,7 @@ const AROUND = { tone: { reach: 0.015, even: 0.16 }, clarity: { reach: 0.02, eve
 const HAZE_REACH = 7
 const HISTOGRAM_SIDE = 320
 const TILE = 2048
+const GLOW_SIDE = 360
 
 /** Gives the pixels of a picture that can't be seen the colors next to them. What looks around a pixel would take them for black, which leaves a rim along the edges. */
 export function fillUnseen({ data, width, height }) {
@@ -46,15 +48,17 @@ export class Engine {
     gl.getExtension('EXT_color_buffer_float')
     gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE)
     gl.disable(gl.DITHER)
-    this.programs = Object.fromEntries(Object.entries({ measure: MEASURE, lowest: LOWEST, blur: BLUR, fit: FIT, join: JOIN, copy: COPY, develop: DEVELOP }).map(([k, source]) => [k, program(gl, source)]))
+    this.programs = Object.fromEntries(Object.entries({ measure: MEASURE, lowest: LOWEST, blur: BLUR, fit: FIT, join: JOIN, copy: COPY, bright: BRIGHT, both: BOTH, develop: DEVELOP }).map(([k, source]) => [k, program(gl, source)]))
     this.curves = texture(gl, gl.RGBA32F, 1024, 1)
     this.uploaded = null
+    this.dark = texture(gl, gl.RGBA8, 1, 1, { data: new Uint8Array(4) })
   }
 
   /** After the graphics card was reset. */
   restart() {
     this.picture = null
     this.small = null
+    this.glow = null
     this.#start()
   }
 
@@ -70,7 +74,8 @@ export class Engine {
 
   unload() {
     if (!this.picture) return
-    free(this.gl, this.picture.source, this.picture.fits, this.picture.haze)
+    free(this.gl, this.picture.source, this.picture.fits, this.picture.haze, this.glow?.made)
+    this.glow = null
     this.picture = null
   }
 
@@ -153,21 +158,50 @@ export class Engine {
     return geometry(settings.crop, this.picture.width, this.picture.height).size
   }
 
-  #develop(settings, into, { origin, zoom, height, upsideDown, clipping = false, flat = false }) {
+  /** The light that spreads over a picture with these settings, in small, or a dark pixel without any. */
+  #glowOf(settings) {
+    if (!settings.glow) return this.dark
+    const { gl } = this
+    const from = beforeGlow(settings)
+    const { glowKind: kind, glowSize, glowFrom } = settings
+    const key = JSON.stringify([from, kind, glowSize, glowFrom])
+    if (this.glow?.key === key) return this.glow.made
+    const [w, h] = this.sizeOf(settings)
+    const zoom = Math.min(1, GLOW_SIDE / Math.max(w, h))
+    const [tw, th] = [w, h].map((n) => Math.max(1, Math.round(n * zoom)))
+    gl.disable(gl.SCISSOR_TEST)
+    const [small, bright] = [0, 1].map(() => target(gl, gl.RGBA16F, tw, th))
+    this.#develop(from, small, { origin: [0, 0], zoom, height: th, upsideDown: false })
+    set(gl, this.programs.bright, { from: small, above: 0.3 + (0.68 * glowFrom) / 100, all: kind === 'mist' })
+    draw(gl, bright)
+    const sigma = (1.2 + 10 * (glowSize / 100) ** 1.4) * (kind === 'halo' ? 0.6 : 1)
+    const [near, far] = [this.#blur(bright, sigma), this.#blur(bright, sigma * 3)]
+    const made = target(gl, gl.RGBA16F, tw, th, { smooth: true })
+    set(gl, this.programs.both, { one: near, two: far })
+    draw(gl, made)
+    free(gl, small, bright, near, far, this.glow?.made)
+    this.glow = { key, made }
+    return made
+  }
+
+  #develop(settings, into, { origin, zoom, height, upsideDown, clipping = false, edges = false, only = null, flat = false }) {
     const { gl, picture } = this
     const longest = Math.max(picture.width, picture.height)
-    const { curveData, values } = forShader(settings, longest)
+    const scissored = gl.isEnabled(gl.SCISSOR_TEST)
+    const glowing = this.#glowOf(settings)
+    if (scissored) gl.enable(gl.SCISSOR_TEST)
+    const { curveData, values } = forShader(settings, longest, only)
     if (this.uploaded !== curveData.key) {
       gl.bindTexture(gl.TEXTURE_2D, this.curves.texture)
       gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 1024, 1, gl.RGBA, gl.FLOAT, curveData.data)
       this.uploaded = curveData.key
     }
     const { size, matrix } = geometry(settings.crop, picture.width, picture.height)
-    set(gl, this.programs.develop, { ...values, ...(flat ? { grain: 0 } : {}), source: picture.source, fits: picture.fits, haze: picture.haze, air: picture.air, curves: this.curves, sourceSize: [picture.width, picture.height], origin, zoom, resultSize: size, toSource: matrix, height, upsideDown, step1: 1 / zoom, clipping })
+    set(gl, this.programs.develop, { ...values, ...(flat ? { grain: 0 } : {}), source: picture.source, fits: picture.fits, haze: picture.haze, air: picture.air, curves: this.curves, glowing, sourceSize: [picture.width, picture.height], origin, zoom, resultSize: size, toSource: matrix, height, upsideDown, step1: 1 / zoom, clipping, edges })
     draw(gl, into, into?.width ?? this.canvas.width, into?.height ?? this.canvas.height)
   }
 
-  /** Draws on the canvas. Each of `parts` is `{ settings, x, y, zoom, box, clipping }`: where the result's corner is and how large it is, in the canvas's pixels, and the part of the canvas it may use. */
+  /** Draws on the canvas. Each of `parts` is `{ settings, x, y, zoom, box }`: where the result's corner is and how large it is, in the canvas's pixels, and the part of the canvas it may use. `clipping` marks clipped pixels, `edges` shows what is sharpened and `only` which mask is in red. */
   show(parts) {
     const { gl, canvas } = this
     gl.bindFramebuffer(gl.FRAMEBUFFER, null)
@@ -176,9 +210,9 @@ export class Engine {
     gl.clear(gl.COLOR_BUFFER_BIT)
     if (!this.picture) return
     gl.enable(gl.SCISSOR_TEST)
-    for (const { settings, x, y, zoom, box, clipping } of parts) {
+    for (const { settings, x, y, zoom, box, clipping, edges, only } of parts) {
       gl.scissor(box[0], canvas.height - box[1] - box[3], box[2], box[3])
-      this.#develop(settings, null, { origin: [x, y], zoom, height: canvas.height, upsideDown: true, clipping })
+      this.#develop(settings, null, { origin: [x, y], zoom, height: canvas.height, upsideDown: true, clipping, edges, only })
     }
     gl.disable(gl.SCISSOR_TEST)
   }
@@ -233,6 +267,43 @@ export class Engine {
     const sum = [0, 0, 0]
     for (let i = 0; i < data.length; i += 4) for (let c = 0; c < 3; c++) sum[c] += linear(data[i + c] / 255)
     return sum.map((v) => v / (w * h))
+  }
+
+  /** The color at a place of the source with these settings, as the screen shows it. */
+  toneAt(settings, [x, y]) {
+    const { gl } = this
+    const side = 9
+    const tile = target(gl, gl.RGBA8, side, side)
+    gl.disable(gl.SCISSOR_TEST)
+    this.#develop({ ...settings, crop: WHOLE }, tile, { origin: [side / 2 - x, side / 2 - y], zoom: 1, height: side, upsideDown: false })
+    const data = new Uint8Array(side * side * 4)
+    gl.readPixels(0, 0, side, side, gl.RGBA, gl.UNSIGNED_BYTE, data)
+    free(gl, tile)
+    const sum = [0, 0, 0]
+    let n = 0
+    for (let i = 0; i < data.length; i += 4) {
+      if (!data[i + 3]) continue
+      n++
+      for (let c = 0; c < 3; c++) sum[c] += data[i + c]
+    }
+    return sum.map((v) => v / Math.max(n, 1))
+  }
+
+  /** The color of what is likely grey in the picture, in linear light: the less color a pixel has, the more it counts. */
+  greyest() {
+    const { data } = this.thumb(defaults(), HISTOGRAM_SIDE, true)
+    const sum = [0, 0, 0]
+    let total = 0
+    for (let i = 0; i < data.length; i += 4) {
+      const rgb = [data[i], data[i + 1], data[i + 2]]
+      if (!data[i + 3] || Math.max(...rgb) > 250 || Math.max(...rgb) < 25) continue
+      const c = linear(rgb)
+      const [, a, b] = toLab(c)
+      const w = 1 / (0.0004 + a * a + b * b)
+      total += w
+      for (let k = 0; k < 3; k++) sum[k] += c[k] * w
+    }
+    return total ? sum.map((v) => v / total) : [1, 1, 1]
   }
 
   /** The whole result as ImageData, in full size. */

@@ -38,7 +38,7 @@ export function set(gl, { made, at }, values) {
       gl.bindTexture(gl.TEXTURE_2D, value.texture)
       gl.uniform1i(u.place, unit++)
     } else if (u.type === gl.FLOAT) gl[value.length ? 'uniform1fv' : 'uniform1f'](u.place, value)
-    else if (u.type === gl.INT || u.type === gl.BOOL) gl.uniform1i(u.place, value)
+    else if (u.type === gl.INT || u.type === gl.BOOL) gl[value.length ? 'uniform1iv' : 'uniform1i'](u.place, value)
     else if (u.type === gl.FLOAT_VEC2) gl.uniform2fv(u.place, value)
     else if (u.type === gl.FLOAT_VEC3) gl.uniform3fv(u.place, value)
     else if (u.type === gl.FLOAT_VEC4) gl.uniform4fv(u.place, value)

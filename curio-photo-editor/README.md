@@ -10,8 +10,14 @@ Adjusts the light, color and crop of one picture at a time. The original stays a
 
 ## Use
 
-- **Adjust** has a tab each for light, color, curve, color mixer, color grading, detail and effects. A dot marks what was changed. Double-clicking a slider resets it.
-- **Crop** also straightens, turns and flips. **Presets** can be made weaker, and the current settings saved as one.
+- **Adjust** has a tab each for light, color, curve, color mixer, color grading, detail and effects. A dot marks what was changed. A middle click resets a slider or color wheel and removes a point of the curve, and an arrow beside one opens the sliders that refine it. The eye at the top of a tab shows the picture without that tab while held.
+- **Curve** and **Color mixer** can also be changed in the picture: turn on the button with the up and down arrows, then drag up or down on a tone or a color. **Point color** changes one picked color wherever it is.
+- In black and white, **Color mixer** sets how light each color becomes, with the filters of black and white film to start from.
+- **Effects** has a vignette, grain, glow, fade, light leak, gradient map and color accent.
+- **Masks** change only a part of the picture: a linear or radial gradient, a color or a range of lightness. Up to 8, each limited further by lightness or color. After adding a gradient, drag in the picture to draw it. Shift keeps it straight or round.
+- **Crop** also straightens, by a slider or along a line drawn in the picture, turns, flips and corrects perspective and lens distortion.
+- **Presets** show in the picture while the pointer is over them. One only sets what it is made of, so light and masks set before stay, and choosing another takes it back. **Save as preset** keeps the chosen tabs of the current settings.
+- **Copy settings** and **Paste settings** in the menu at the top right carry them to another picture.
 - The comparison is behind a line or side by side. The eye button or `\` shows the original while held, and the warning sign or `J` marks clipped shadows in blue and highlights in red.
 - With several pictures selected, the left and right arrow keys go through them.
 
@@ -19,6 +25,9 @@ Adjusts the light, color and crop of one picture at a time. The original stays a
 |---|---|
 | Ctrl+Z, Ctrl+Y | Undo, redo |
 | Ctrl+S | Save |
+| Ctrl+Shift+C, Ctrl+Shift+V | Copy settings, paste settings |
+| Alt while dragging **Edges only** | Shows what is sharpened |
+| Shift, Ctrl on a color wheel | Keeps the hue, keeps the strength |
 | Wheel, right-drag | Zoom |
 | Double-click | Actual size or fit |
 
@@ -45,7 +54,7 @@ After saving over the original, versions made from it earlier stay as files, wit
 
 ## How it works
 
-`js/engine.js` draws with the graphics card, `js/shaders.js` holds what it runs and `js/settings.js` turns the sliders into numbers for it. Exposure and balance are computed in linear light. Highlights, shadows, clarity and dehaze use a small blurred copy that keeps edges, made once for each picture. The view and the saved file come from the same code, and without any change the result is the original pixel for pixel. On an RTX 2070 a picture of 12 megapixels takes 4 ms for the view and up to 240 ms for the file.
+`js/engine.js` draws with the graphics card, `js/shaders.js` holds what it runs and `js/settings.js` turns the sliders into numbers for it. `js/adjust.js`, `js/masks.js`, `js/crop.js` and `js/looks.js` are the panels. Exposure and balance are computed in linear light. Highlights, shadows, clarity and dehaze use a small blurred copy that keeps edges, made once for each picture. The view and the saved file come from the same code, and without any change the result is the original pixel for pixel. A glow is made from the edited picture in small. On an RTX 2070 a picture of 12 megapixels takes up to 15 ms for the view and 90 ms for the pixels of the file.
 
 ## Credits
 

@@ -1,12 +1,15 @@
-import { applied, BUILT_IN } from './js/presets.js'
-import { curve, slider, wheel } from './js/controls.js'
-import { Cropper, fitsInside, largest, make, nearest, RATIOS, ratioOf, Stage } from './js/stage.js'
+import { Adjust, TRACKS } from './js/adjust.js'
+import { chooseParts } from './js/dialog.js'
+import { Crop } from './js/crop.js'
 import { Engine, fillUnseen } from './js/engine.js'
-import { Histogram } from './js/histogram.js'
 import { icon } from './js/icons.js'
+import { Looks } from './js/looks.js'
+import { Masks } from './js/masks.js'
 import { readMetadata, typeOf } from './js/metadata.js'
 import { isAnimated, LONGEST_SIDE, pixels, seeThrough, TURNS, turnsItself } from './js/picture.js'
-import { changedIn, CHANNELS, clean, COLORS, copy, defaults, neutral, resetPart, same, SLIDERS, untouched, WHEELS, WHOLE } from './js/settings.js'
+import { slider } from './js/controls.js'
+import { changedIn, clean, copy, defaults, partsOf, same, SECTIONS, untouched, WHOLE } from './js/settings.js'
+import { fitsInside, GUIDES, make, Stage } from './js/stage.js'
 import { startWorker } from './js/start-worker.js'
 
 const curio = Curio.connect()
@@ -24,8 +27,10 @@ const writes = ({ ext }) => (READ_ONLY.includes(ext.toLowerCase()) ? null : KEEP
 const FORMATS = [['same', 'Same as original'], ['jpg', 'JPG'], ['png', 'PNG'], ['webp', 'WebP'], ['avif', 'AVIF']]
 const SAVES = [['version', 'New version'], ['beside', 'New asset'], ['replace', 'Over the original']]
 const VERSION_SAVES = [['update', 'This version'], ['version', 'New version'], ['beside', 'New asset']]
-const options = { save: 'version', versionSave: 'update', format: 'same', quality: 92, metadata: true, mode: 'edited', histogram: 'rgb' }
+const options = { save: 'version', versionSave: 'update', format: 'same', quality: 92, metadata: true, mode: 'edited', histogram: 'rgb', guide: 'thirds' }
 let ownLooks = []
+/** Settings copied from a picture, for others: `{ parts, settings }`. */
+let copied = null
 
 /** The pictures the window was opened with, and which of them is shown. */
 let ids = []
@@ -77,7 +82,6 @@ async function show(id, wanted = null, afresh = true) {
     if (picture) {
       engine.load(picture.image)
       delete picture.image
-      lookPictures.clear()
     }
     open = { ...(picture ? { id: source.id, ...picture } : open), ...grouped(group), version: file === original ? null : file, file: file.name, saved: file.of ? clean(file.settings) : defaults() }
     settings = file.draft ? clean(file.draft) : copy(open.saved)
@@ -85,6 +89,7 @@ async function show(id, wanted = null, afresh = true) {
     steps = [copy(settings)]
     step = 0
     stage.open(engine, open)
+    masks.choose(settings.masks.length ? 0 : -1)
     named()
     refresh()
   } catch (e) {
@@ -93,7 +98,7 @@ async function show(id, wanted = null, afresh = true) {
     engine.unload()
     stage.close()
     $('name').textContent = ''
-    histogramView.show((histogram = null))
+    adjust.histogram.show((histogram = null))
     pages[page].show()
     complain(e)
   } finally {
@@ -101,7 +106,13 @@ async function show(id, wanted = null, afresh = true) {
     if (mine === opening) stage.say('')
   }
 }
-const named = () => ($('name').textContent = ids.length > 1 ? `${open.file}, ${current + 1} of ${ids.length}` : open.file)
+function named() {
+  $('name').textContent = ids.length > 1 ? `${open.file}, ${current + 1} of ${ids.length}` : open.file
+  for (const [id, end] of [['previous', 0], ['next', ids.length - 1]]) {
+    $(id).hidden = ids.length < 2
+    $(id).disabled = current === end
+  }
+}
 
 /** What is kept for a file: for one made here the settings it was saved with, the file it was made from and the asset's original, and for each the changes that were not saved. */
 const stateOf = ({ of, first, draft }, settings) => (of ? { settings, of, first, ...(draft && { draft }) } : draft ? { settings: draft } : null)
@@ -162,10 +173,9 @@ async function read(it) {
 // ---------------------------------------------------------------- settings
 
 /** Changes the settings. A step that can be undone is made at the end of a drag. */
-function change(edit, done = true, { keepsLook = false } = {}) {
+function change(edit, done = true) {
   if (!open) return
   edit(settings)
-  if (!keepsLook) settings.look = null
   if (done) {
     if (!same(settings, steps[step])) {
       steps = [...steps.slice(Math.max(0, step + 1 - STEPS_KEPT), step + 1), copy(settings)]
@@ -191,13 +201,13 @@ let counting = null
 function redraw() {
   if (!open) return
   stage.set(settings, untreated())
-  cropper.draw()
+  crop.cropper.draw()
   counting ??= setTimeout(() => {
     counting = null
     if (!engine.picture) return
     histogram = engine.histogram(settings)
-    histogramView.show(histogram)
-    if (tab === 'curve') pages.adjust.show()
+    adjust.histogram.show(histogram)
+    if (page === 'adjust' && adjust.tab === 'curve') adjust.show()
   }, 80)
 }
 
@@ -205,9 +215,9 @@ function refresh() {
   redraw()
   $('undo').disabled = !open || step === 0
   $('redo').disabled = !open || step === steps.length - 1
-  for (const [k, b] of Object.entries(tabs)) b.classList.toggle('changed', changedIn(settings, k))
-  rail.crop.classList.toggle('changed', changedIn(settings, 'crop'))
-  rail.adjust.classList.toggle('changed', !untouched({ ...settings, crop: { ...WHOLE } }))
+  adjust.mark()
+  for (const k of ['crop', 'masks']) rail[k].classList.toggle('changed', changedIn(settings, k))
+  rail.adjust.classList.toggle('changed', !untouched({ ...settings, masks: [], crop: { ...WHOLE } }))
   pages[page].show()
 }
 
@@ -229,24 +239,63 @@ async function keep() {
 }
 window.addEventListener('pagehide', keep)
 
-const saveOptions = () => curio.plugin.settings.set({ values: { ...options, looks: ownLooks } }).catch(() => {})
+const saveOptions = () => curio.plugin.settings.set({ values: { ...options, looks: ownLooks, copied } }).catch(() => {})
 
 // ---------------------------------------------------------------- panels
 
 const pages = {}
 const rail = {}
-const tabs = {}
 let page = 'adjust'
-let tab = 'light'
 const button = (parent, cls, name, text, click) => {
-  const b = make('button', cls, parent, { type: 'button', innerHTML: name ? icon(name) : '' })
-  if (text && cls !== 'icon-btn') b.append(text)
+  const b = make('button', cls, parent, { type: 'button', innerHTML: name ? icon(name, cls.includes('mini') ? 14 : 18) : '' })
+  if (text && !cls.startsWith('icon-btn')) b.append(text)
   else if (text) Object.assign(b, { title: text, ariaLabel: text })
   b.addEventListener('click', click)
   return b
 }
+const tell = (text) => curio.ui.notify({ text, kind: 'info' }).catch(() => {})
 
-for (const [k, name] of [['adjust', 'Adjust'], ['crop', 'Crop'], ['presets', 'Presets'], ['versions', 'Versions'], ['save', 'Save']]) {
+/** While `b` is pressed, the picture is shown with the settings `of()` answers. */
+function holding(b, of) {
+  b.addEventListener('pointerdown', (e) => {
+    if (e.button || !open) return
+    b.setPointerCapture(e.pointerId)
+    stage.peek(of())
+  })
+  for (const k of ['pointerup', 'pointercancel', 'blur']) b.addEventListener(k, () => stage.peek(null))
+}
+
+/** What a color is being picked for, and what dragging in the picture changes, by a name of their own. Only one of the two is on. */
+let picks = null
+let aims = null
+function picking(use, name = 'other') {
+  if (use) aim(null)
+  picks = use ? name : null
+  stage.pick = use ? (place) => {
+    picking(null)
+    use(place)
+  } : null
+  stage.root.classList.toggle('picking', !!use)
+  pages[page].show()
+}
+function aim(tool, name) {
+  if (tool) picking(null)
+  if (!tool && !aims) return
+  aims = tool ? name : null
+  stage.drag = tool
+  stage.root.classList.toggle('aiming', !!tool && name !== 'level')
+  stage.root.classList.toggle('picking', name === 'level' && !!tool)
+  pages[page].show()
+}
+
+/** What the panels share. */
+const editor = {
+  curio, stage, engine, options, button, change, picking, aim, holding, tell, untreated, saveOptions,
+  get open() { return open }, get settings() { return settings }, get histogram() { return histogram }, get picks() { return picks }, get aims() { return aims },
+  get looks() { return ownLooks }, set looks(list) { ownLooks = list },
+}
+
+for (const [k, name] of [['adjust', 'Adjust'], ['masks', 'Masks'], ['crop', 'Crop'], ['presets', 'Presets'], ['versions', 'Versions'], ['save', 'Save']]) {
   rail[k] = make('button', '', $('rail'), { type: 'button', role: 'tab', innerHTML: `${icon(k, 22)}<span>${name}</span>` })
   rail[k].addEventListener('click', () => turnTo(k))
   const el = make('div', 'sheet', $('panel'), { hidden: true, role: 'tabpanel' })
@@ -258,260 +307,63 @@ function turnTo(to) {
     pages[k].el.hidden = k !== to
     rail[k].setAttribute('aria-selected', k === to)
   }
-  picking(false)
+  picking(null)
+  aim(null)
+  stage.peek(null)
   stage.setCropping(to === 'crop')
-  cropper.draw()
+  masks.turn(to === 'masks')
+  crop.cropper.draw()
   pages[to].show()
 }
 
-// adjust: the histogram, then a tab for each kind of setting
-const fixed = make('div', 'fixed', pages.adjust.el)
-const histogramHead = make('div', 'head', fixed)
-make('span', '', histogramHead, { textContent: 'Histogram' })
-const histogramButton = button(histogramHead, 'icon-btn', 'presets', 'Show luminance', () => {
-  options.histogram = options.histogram === 'luma' ? 'rgb' : 'luma'
-  histogramMode()
-  saveOptions()
-})
-const histogramView = new Histogram(fixed, options.histogram)
-function histogramMode() {
-  const luma = options.histogram === 'luma'
-  Object.assign(histogramButton, { title: luma ? 'Show RGB' : 'Show luminance', ariaLabel: luma ? 'Show RGB' : 'Show luminance' })
-  histogramView.setMode(options.histogram)
-}
-const tabRow = make('div', 'tabs', fixed, { role: 'tablist' })
-const sheets = {}
-const TABS = [['light', 'Light'], ['color', 'Color'], ['curve', 'Curve'], ['mixer', 'Color mixer'], ['grading', 'Color grading'], ['detail', 'Detail'], ['effects', 'Effects']]
-for (const [k, name] of TABS) {
-  tabs[k] = make('button', '', tabRow, { type: 'button', role: 'tab', title: name, ariaLabel: name, innerHTML: icon(k, 20) })
-  tabs[k].addEventListener('click', () => turnTab(k))
-  const el = make('div', 'page-of', pages.adjust.el, { hidden: true })
-  const head = make('div', 'head', el)
-  make('span', '', head, { textContent: name })
-  sheets[k] = { el, head, parts: [] }
-  if (k === 'light') button(head, 'btn small', 'auto', 'Auto', auto)
-  sheets[k].reset = button(head, 'icon-btn', 'reset', 'Reset', () => change((s) => resetPart(s, k)))
-}
-function turnTab(to) {
-  tab = to
-  picking(false)
-  for (const k of Object.keys(tabs)) {
-    sheets[k].el.hidden = k !== to
-    tabs[k].setAttribute('aria-selected', k === to)
-  }
-  pages.adjust.show()
-}
-pages.adjust.show = () => {
-  for (const p of sheets[tab].parts) p.show()
-  sheets[tab].reset.disabled = !changedIn(settings, tab)
+const adjust = new Adjust(pages.adjust.el, editor)
+pages.adjust.show = () => adjust.show()
+
+const maskPage = make('div', 'page-of', pages.masks.el)
+const maskHead = make('div', 'head', maskPage)
+make('span', '', maskHead, { textContent: 'Masks' })
+const maskEye = button(maskHead, 'icon-btn', 'original', 'Hold to see without masks', () => {})
+holding(maskEye, () => ({ ...settings, masks: [] }))
+const masks = new Masks(maskPage, stage, { read: () => settings.masks, change: (edit, done) => change((s) => edit(s.masks), done), colorAt: (place) => engine.colorAt(place), picking: (use) => picking(use, 'mask'), tracks: TRACKS })
+pages.masks.show = () => {
+  maskEye.disabled = !settings.masks.length
+  masks.show()
 }
 
-const TRACKS = {
-  temperature: 'linear-gradient(to right, #4a7fd6, var(--surface-3), #d9a53c)',
-  tint: 'linear-gradient(to right, #4c9c55, var(--surface-3), #b957a8)',
-  saturation: 'linear-gradient(to right, #888, #c0564e, #c9a43e, #58a45c, #4b86c9)',
-}
-for (const [k, list] of Object.entries(SLIDERS)) {
-  if (k === 'color') {
-    const row = make('div', 'buttons', sheets.color.el)
-    const pickButton = button(row, 'btn', 'picker', 'Pick a grey', () => picking(!stage.pick))
-    const greyButton = button(row, 'btn', null, 'Black and white', () => change((s) => (s.grey = !s.grey)))
-    sheets.color.parts.push({ show: () => {
-      pickButton.classList.toggle('primary', !!stage.pick)
-      greyButton.classList.toggle('primary', settings.grey)
-    } })
-  }
-  for (const s of list) sheets[k].parts.push(slider(sheets[k].el, { ...s, track: TRACKS[s.key] }, () => settings[s.key], (v, done) => change((all) => (all[s.key] = v), done)))
-}
-
-/** Picks a place that should be grey, for the balance of the colors. */
-function picking(on) {
-  stage.pick = on ? (place) => {
-    const [temperature, tint] = neutral(engine.colorAt(place))
-    picking(false)
-    change((s) => Object.assign(s, { temperature, tint }))
-  } : null
-  $('stage').classList.toggle('picking', on)
-  for (const p of sheets.color.parts) p.show()
-}
-
-const rounded = (v, steps) => Math.round(v * steps) / steps
-let channel = 'all'
-const segments = (parent, list, read, choose) => {
-  const seg = make('div', 'seg wide', parent, { role: 'group' })
-  const all = list.map(([k, name]) => {
-    const b = make('button', 'seg-btn', seg, { type: 'button', textContent: name })
-    b.addEventListener('click', () => choose(k))
-    return [k, b]
-  })
-  return { show: () => all.forEach(([k, b]) => {
-    b.classList.toggle('active', k === read())
-    b.setAttribute('aria-pressed', k === read())
-  }) }
-}
-sheets.curve.parts.push(segments(sheets.curve.el, CHANNELS, () => channel, (k) => {
-  channel = k
-  pages.adjust.show()
-}))
-sheets.curve.parts.push(curve(sheets.curve.el, () => ({ points: settings.curve[channel], color: { red: '#d8574c', green: '#4fae62', blue: '#5b8def' }[channel], histogram }), (points, done) => change((s) => (s.curve[channel] = points.map((p) => p.map((v) => rounded(v, 1e3)))), done)))
-
-let quality = 0
-const QUALITIES = [[0, 'Hue'], [1, 'Saturation'], [2, 'Lightness']]
-sheets.mixer.parts.push(segments(sheets.mixer.el, QUALITIES, () => quality, (k) => {
-  quality = k
-  pages.adjust.show()
-}))
-for (const [k, name, hue] of COLORS) {
-  const el = make('div', '', sheets.mixer.el)
-  const row = slider(el, { name, min: -100, max: 100, step: 1 }, () => settings.mixer[k][quality], (v, done) => change((s) => (s.mixer[k][quality] = v), done))
-  sheets.mixer.parts.push({ show: () => {
-    const c = (h, s, l) => `hsl(${h} ${s}% ${l}%)`
-    const track = [[c(hue - 35, 60, 50), c(hue, 60, 50), c(hue + 35, 60, 50)], [c(hue, 5, 50), c(hue, 45, 50), c(hue, 85, 50)], [c(hue, 55, 18), c(hue, 55, 48), c(hue, 55, 80)]][quality]
-    el.querySelector('[type=range]').style.setProperty('--track', `linear-gradient(to right, ${track})`)
-    row.show()
-  } })
-}
-
-const wheelsBox = make('div', 'wheels', sheets.grading.el)
-for (const [k, name] of [WHEELS[1], WHEELS[0], WHEELS[2]]) {
-  const el = make('div', '', wheelsBox)
-  sheets.grading.parts.push(wheel(el, name, () => settings.grading[k], ([hue, strength], done) => change((s) => (s.grading[k] = [hue, strength, s.grading[k][2]]), done)))
-  make('span', '', el, { textContent: name })
-}
-for (const [k, name] of WHEELS) sheets.grading.parts.push(slider(sheets.grading.el, { name: `${name}, lightness`, min: -100, max: 100, step: 1 }, () => settings.grading[k][2], (v, done) => change((s) => (s.grading[k][2] = v), done)))
-sheets.grading.parts.push(slider(sheets.grading.el, { name: 'Balance', min: -100, max: 100, step: 1 }, () => settings.gradingBalance, (v, done) => change((s) => (s.gradingBalance = v), done)))
-
-/** Sets light from how it is spread in the picture: an even middle, and white and black near the ends. */
-function auto() {
-  if (!open) return
-  const c = engine.histogram(untreated())
-  const at = (part) => {
-    let sum = 0
-    for (let i = 0; i < 256; i++) if ((sum += c.luma[i]) >= c.total * part) return i / 255
-    return 1
-  }
-  const [low, dark, middle, bright, high] = [at(0.005), at(0.15), at(0.5), at(0.85), at(0.995)]
-  const keepIn = (v, a, b) => Math.round(Math.min(b, Math.max(a, v)))
-  const exposure = Math.min(1.5, Math.max(-1, Math.log2((0.45 / Math.max(middle, 0.05)) ** 2.2) * 0.4))
-  change((s) => Object.assign(s, {
-    exposure: Math.round(exposure * 20) / 20,
-    whites: keepIn(((0.97 - high) / 0.2) * 100, -20, 60),
-    blacks: keepIn(((0.02 - low) / 0.15) * 100, -60, 20),
-    highlights: keepIn((0.72 - bright) * 130, -50, 0),
-    shadows: keepIn((0.2 - dark) * 160, 0, 40),
-    contrast: keepIn((0.5 - (bright - dark)) * 60, 0, 25),
-    vibrance: 12,
-  }))
-}
-
-// crop
-const cropPage = make('div', 'page-of', pages.crop.el)
-const cropHead = make('div', 'head', cropPage)
-make('span', '', cropHead, { textContent: 'Crop' })
-const cropReset = button(cropHead, 'icon-btn', 'reset', 'Reset', () => change((s) => (s.crop = { ...WHOLE })))
-const ratioField = make('label', 'setting', cropPage)
-make('span', '', ratioField, { textContent: 'Ratio' })
-const ratioSelect = make('select', 'select', ratioField)
-for (const [k, name] of RATIOS) ratioSelect.add(new Option(name, k))
-const cropped = (edit) => (s) => {
-  const next = { ...s.crop }
-  edit(next)
-  s.crop = tidy(next)
-}
-const tidy = (c) => ({ ...c, ...Object.fromEntries(['x', 'y', 'w', 'h'].map((k) => [k, rounded(c[k], 1e5)])) })
-ratioSelect.addEventListener('change', () => change(cropped((c) => {
-  c.ratio = ratioSelect.value
-  if (ratioOf(c, open.width, open.height)) Object.assign(c, largest(c, open.width, open.height))
-}), true, { keepsLook: true }))
-let straightening = null
-const angleSlider = slider(cropPage, { name: 'Straighten', min: -45, max: 45, step: 0.1 }, () => settings.crop.angle, (v, done) => {
-  // from the crop as it was before the drag, so that going back gives back what was cut off
-  straightening ??= { ...settings.crop }
-  const from = straightening
-  const inside = (c) => fitsInside(c, open.width, open.height)
-  const middle = { x: from.x + from.w / 2, y: from.y + from.h / 2 }
-  const centered = Math.hypot(middle.x - 0.5, middle.y - 0.5) < 0.001
-  change(cropped((c) => {
-    Object.assign(c, from, { angle: v })
-    // a part chosen elsewhere in the picture stays there and gets smaller
-    const smaller = inside(c) ? c : nearest({ ...c, ...middle, w: 0, h: 0 }, c, inside)
-    if (smaller.w < 0.01 || (centered && from.angle && !inside({ ...from, w: from.w * 1.01, h: from.h * 1.01 }))) Object.assign(c, largest({ ...c, x: 0.5 - c.w / 2, y: 0.5 - c.h / 2 }, open.width, open.height))
-    else Object.assign(c, smaller)
-  }), done, { keepsLook: true })
-  if (done) straightening = null
-})
-const turned = (by) => change(cropped((c) => {
-  // the part kept turns with the picture, which is turned before it is flipped
-  const { x, y, w, h } = c
-  Object.assign(c, by > 0 ? { x: 1 - y - h, y: x } : { x: y, y: 1 - x - w }, { w: h, h: w, turns: (c.turns + (c.mirrored ? -by : by) + 4) % 4 })
-  if (c.ratio.includes(':')) {
-    const other = c.ratio.split(':').reverse().join(':')
-    c.ratio = RATIOS.some(([k]) => k === other) ? other : 'free'
-  }
-}), true, { keepsLook: true })
-const turnRow = make('div', 'buttons', cropPage)
-button(turnRow, 'btn', 'turnLeft', 'Left', () => turned(-1)).title = 'Turn left'
-button(turnRow, 'btn', 'turnRight', 'Right', () => turned(1)).title = 'Turn right'
-button(turnRow, 'btn', 'mirror', 'Flip', () => change(cropped((c) => Object.assign(c, { x: 1 - c.x - c.w, angle: -c.angle, mirrored: !c.mirrored })), true, { keepsLook: true }))
-const cropSize = make('span', 'faint', cropPage)
-const cropper = new Cropper(stage, (crop, done) => change((s) => (s.crop = tidy(crop)), done, { keepsLook: true }))
+const crop = new Crop(pages.crop.el, editor)
+pages.crop.show = () => crop.show()
 stage.onDraw = () => {
-  cropper.draw()
+  crop.cropper.draw()
+  masks.draw()
   zoomButton()
 }
-pages.crop.show = () => {
-  ratioSelect.value = settings.crop.ratio
-  angleSlider.show()
-  cropReset.disabled = !changedIn(settings, 'crop')
-  cropSize.textContent = open ? sized(...engine.sizeOf(settings)) : ''
-}
 
-// presets
-const lookPage = make('div', 'page-of', pages.presets.el)
-const lookHead = make('div', 'head', lookPage)
-make('span', '', lookHead, { textContent: 'Presets' })
-const addLook = button(lookHead, 'icon-btn', 'plus', 'Save the current settings as a preset', async () => {
-  const { value } = await curio.ui.prompt({ title: 'New preset', placeholder: 'Name' }).catch(() => ({}))
-  if (!value?.trim()) return
-  const made = copy(settings)
-  delete made.crop
-  ownLooks.push({ id: `own-${Date.now()}`, name: value.trim().slice(0, 60), settings: made })
-  change((s) => (s.look = { id: ownLooks.at(-1).id, strength: 100 }), true, { keepsLook: true })
+const looks = new Looks(pages.presets.el, editor)
+pages.presets.show = () => looks.show()
+
+/** Puts the chosen sections aside, for this picture or another. */
+async function copySettings() {
+  const parts = SECTIONS.filter(([k]) => open && changedIn(settings, k)).map(([k, name]) => [k, name, k !== 'crop'])
+  if (!parts.length) return
+  const answer = await chooseParts({ title: 'Copy settings', ok: 'Copy', parts })
+  if (!answer) return
+  copied = { parts: answer.parts, settings: partsOf(settings, answer.parts) }
   saveOptions()
-})
-const strength = make('div', '', lookPage)
-const looks = make('div', 'looks', lookPage)
-const lookPictures = new Map()
-const chosenLook = () => [...BUILT_IN, ...ownLooks].find((l) => l.id === settings.look?.id)
-const strengthSlider = slider(strength, { name: 'Strength', min: 0, max: 100, step: 1, start: 100 }, () => settings.look?.strength ?? 100, (v, done) => {
-  const look = chosenLook()
-  if (look) change((s) => Object.assign(s, applied(look, v, s.crop)), done, { keepsLook: true })
-})
-pages.presets.show = () => {
-  const look = chosenLook()
-  strength.hidden = !look
-  strengthSlider.show()
-  addLook.disabled = !open || untouched(settings)
-  looks.replaceChildren()
-  if (!open) return
-  for (const l of [{ id: null, name: 'Original' }, ...ownLooks, ...BUILT_IN]) {
-    const b = make('div', 'look', looks, { role: 'button', tabIndex: 0 })
-    b.classList.toggle('on', l.id ? l.id === look?.id : untouched({ ...settings, crop: { ...WHOLE } }))
-    const key = `${l.id} ${JSON.stringify(settings.crop)}`
-    if (!lookPictures.has(key)) lookPictures.set(key, engine.thumb(l.id ? applied(l, 100, settings.crop) : untreated(), LOOK_SIDE))
-    const image = lookPictures.get(key)
-    make('canvas', '', b, { width: image.width, height: image.height }).getContext('2d').putImageData(image, 0, 0)
-    make('span', '', b, { textContent: l.name })
-    const choose = () => change((s) => Object.assign(s, l.id ? applied(l, 100, s.crop) : untreated()), true, { keepsLook: true })
-    b.addEventListener('click', choose)
-    b.addEventListener('keydown', (e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), choose()))
-    if (ownLooks.includes(l)) button(b, 'icon-btn', 'remove', 'Remove preset', (e) => {
-      e.stopPropagation()
-      ownLooks = ownLooks.filter((x) => x !== l)
-      saveOptions()
-      pages.presets.show()
-    })
-  }
+}
+function pasteSettings() {
+  if (!open || !copied) return
+  change((s) => {
+    const from = clean({ ...s, ...copied.settings })
+    if (!fitsInside(from.crop, open.width, open.height)) from.crop = s.crop
+    Object.assign(s, from, { look: null })
+  })
+  masks.choose(settings.masks.length ? 0 : -1)
+}
+async function more() {
+  const { id } = await curio.ui.menu({ items: [{ id: 'copy', label: 'Copy settings', icon: 'copy', disabled: !open || untouched(settings) }, { id: 'paste', label: 'Paste settings', icon: 'clipboard', disabled: !open || !copied }, { separator: true }, { id: 'reset', label: 'Reset everything', icon: 'restore', disabled: !open || untouched(settings) }] }).catch(() => ({}))
+  if (id === 'copy') copySettings()
+  else if (id === 'paste') pasteSettings()
+  else if (id === 'reset') change((s) => Object.assign(s, defaults()))
 }
 
 // versions
@@ -725,9 +577,12 @@ async function save() {
 
 // ---------------------------------------------------------------- the bar and keys
 
-for (const [id, name, text] of [['undo', 'undo', 'Undo'], ['redo', 'redo', 'Redo'], ['original', 'original', 'Hold to see the original'], ['clip', 'clip', 'Show clipped shadows and highlights']]) Object.assign($(id), { innerHTML: icon(name), title: text, ariaLabel: text })
+for (const [id, name, text] of [['undo', 'undo', 'Undo'], ['redo', 'redo', 'Redo'], ['original', 'original', 'Hold to see the original'], ['clip', 'clip', 'Show clipped shadows and highlights'], ['previous', 'back', 'Previous picture'], ['next', 'more', 'Next picture'], ['more', 'menu', 'More']]) Object.assign($(id), { innerHTML: icon(name), title: text, ariaLabel: text })
 $('undo').addEventListener('click', () => go(step - 1))
 $('redo').addEventListener('click', () => go(step + 1))
+$('previous').addEventListener('click', () => neighbor(-1))
+$('next').addEventListener('click', () => neighbor(1))
+$('more').addEventListener('click', more)
 const hold = (on) => {
   if (stage.holding === on) return
   stage.holding = on
@@ -779,12 +634,17 @@ window.addEventListener('keydown', (e) => {
   const typing = e.target.matches('input, select, textarea')
   const key = e.key.toLowerCase()
   if (e.ctrlKey || e.metaKey) {
-    if (key === 'z') go(step + (e.shiftKey ? 1 : -1))
+    if (e.shiftKey && key === 'c') copySettings()
+    else if (e.shiftKey && key === 'v') pasteSettings()
+    else if (key === 'z') go(step + (e.shiftKey ? 1 : -1))
     else if (key === 'y') go(step + 1)
     else if (key === 's') save()
     else return
   } else if (key === '\\') hold(true)
-  else if (key === 'escape' && stage.pick) picking(false)
+  else if (key === 'escape' && (picks || aims)) {
+    picking(null)
+    aim(null)
+  } else if (!typing && key === 'delete' && page === 'masks' && masks.mask) masks.remove()
   else if (!typing && key === 'j') clip()
   else if (!typing && key === 'arrowleft') neighbor(-1)
   else if (!typing && key === 'arrowright') neighbor(1)
@@ -806,7 +666,6 @@ engine.canvas.addEventListener('webglcontextrestored', async () => {
   // another picture may have come in meanwhile
   if (!picture || open !== it || engine.picture) return
   engine.load(picture.image)
-  lookPictures.clear()
   stage.say('')
   refresh()
 })
@@ -823,12 +682,14 @@ curio.on('plugin.drop', ({ data }) => {
 })
 
 const saved = await curio.plugin.settings.get().catch(() => ({}))
-const CHOICES = { save: SAVES, versionSave: VERSION_SAVES, format: FORMATS, mode: [['edited'], ['slider'], ['side']], histogram: [['rgb'], ['luma']] }
+const CHOICES = { save: SAVES, versionSave: VERSION_SAVES, format: FORMATS, mode: [['edited'], ['slider'], ['side']], histogram: [['rgb'], ['luma']], guide: GUIDES }
 for (const [k, v] of Object.entries(saved || {})) if (k in options && typeof v === typeof options[k] && (!CHOICES[k] || CHOICES[k].some(([c]) => c === v))) options[k] = v
-if (Array.isArray(saved?.looks)) ownLooks = saved.looks
+if (Array.isArray(saved?.looks)) ownLooks = saved.looks.filter((l) => l?.id && l.settings)
+if (Array.isArray(saved?.copied?.parts)) copied = saved.copied
 setMode(options.mode)
-histogramMode()
-turnTab('light')
+adjust.histogramMode()
+adjust.turn('light')
+crop.guide()
 turnTo('adjust')
 refresh()
 curio.on('plugin.run', ({ data }) => data?.items?.length && use(data.items))

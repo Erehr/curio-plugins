@@ -34,8 +34,15 @@ export class Stage {
     this.cropping = false
     this.holding = false
     this.clipping = false
+    /** Settings shown in place of the picture's own for a moment, such as a preset under the pointer. */
+    this.instead = null
+    /** Which mask is shown in red, and whether what gets sharpened is shown. */
+    this.only = null
+    this.edges = false
     /** Called with a place in the source when a color is being picked. */
     this.pick = null
+    /** What dragging in the picture does in place of moving it: `start(source, at)`, `move(source, at, by)` and `end()`, with `at` in the result and `by` in pixels of the screen since the start. `start` can refuse with false. */
+    this.drag = null
     this.onDraw = () => {}
     new ResizeObserver(() => (this.fitted ? this.fit() : this.draw())).observe(root)
     root.addEventListener('wheel', (e) => {
@@ -60,7 +67,7 @@ export class Stage {
 
   /** The settings the view is drawn with. */
   get shown() {
-    return this.cropping ? { ...this.settings, vignette: 0, crop: { ...this.settings.crop, x: 0, y: 0, w: 1, h: 1 } } : this.settings
+    return this.cropping ? { ...this.settings, vignette: 0, leak: 0, crop: { ...this.settings.crop, x: 0, y: 0, w: 1, h: 1 } } : this.settings
   }
 
   #inPane({ clientX, clientY }) {
@@ -69,10 +76,34 @@ export class Stage {
     return [this.split && x > this.room.w ? x - this.room.w : x, clientY - box.top]
   }
 
+  /** The place in the result under the pointer, in its pixels. */
+  placeAt(e) {
+    const [x, y] = this.#inPane(e)
+    return [(x - this.x) / this.scale, (y - this.y) / this.scale]
+  }
+
+  sourceAt(place) {
+    return geometry(this.shown.crop, ...this.source).into(...place)
+  }
+
+  /** Where a place of the source is in the view, in the edited picture. */
+  viewOf([x, y]) {
+    const at = geometry(this.shown.crop, ...this.source).outOf(x, y)
+    return [this.x + at[0] * this.scale + (this.split ? this.room.w : 0), this.y + at[1] * this.scale]
+  }
+
+  /** Shows other settings for a moment, or with nothing the picture's own again. */
+  peek(settings) {
+    if (this.instead === settings) return
+    this.instead = settings
+    this.draw()
+  }
+
   #pointers() {
     const down = new Map()
     let zooming = null
     let pulling = false
+    let dragging = null
     this.root.addEventListener('contextmenu', (e) => e.preventDefault())
     this.root.addEventListener('pointerdown', (e) => {
       if (!this.size) return
@@ -81,10 +112,16 @@ export class Stage {
         zooming = { id: e.pointerId, at: this.#inPane(e), y: e.clientY }
       }
       if (e.button || zooming) return
+      const place = this.placeAt(e)
+      const inside = place.every((v, i) => v >= 0 && v < this.size[i])
       if (this.pick) {
-        const [x, y] = this.#inPane(e)
-        const place = [(x - this.x) / this.scale, (y - this.y) / this.scale]
-        if (place.every((v, i) => v >= 0 && v < this.size[i])) this.pick(geometry(this.shown.crop, ...this.source).into(...place))
+        if (inside) this.pick(this.sourceAt(place))
+        return
+      }
+      if (this.drag && inside && !down.size && !this.divider.contains(e.target)) {
+        if (this.drag.start(this.sourceAt(place), place) === false) return
+        this.root.setPointerCapture(e.pointerId)
+        dragging = { id: e.pointerId, x: e.clientX, y: e.clientY, tool: this.drag }
         return
       }
       this.root.setPointerCapture(e.pointerId)
@@ -96,6 +133,11 @@ export class Stage {
       if (zooming?.id === e.pointerId) {
         this.zoomAt(...zooming.at, 2 ** ((zooming.y - e.clientY) / DRAG_DOUBLING))
         zooming.y = e.clientY
+        return
+      }
+      if (dragging?.id === e.pointerId) {
+        const place = this.placeAt(e)
+        dragging.tool.move(this.sourceAt(place), place, [e.clientX - dragging.x, e.clientY - dragging.y], e)
         return
       }
       const was = down.get(e.pointerId)
@@ -121,6 +163,10 @@ export class Stage {
     const up = (e) => {
       down.delete(e.pointerId)
       if (zooming?.id === e.pointerId) zooming = null
+      if (dragging?.id === e.pointerId) {
+        dragging.tool.end()
+        dragging = null
+      }
       this.root.classList.remove('dragging')
     }
     this.root.addEventListener('pointerup', up)
@@ -216,7 +262,7 @@ export class Stage {
     const [cw, ch] = [this.root.clientWidth, this.root.clientHeight].map((n) => Math.max(1, Math.round(n * dpr)))
     if (this.canvas.width !== cw || this.canvas.height !== ch) Object.assign(this.canvas, { width: cw, height: ch })
     const place = { x: Math.round(this.x * dpr), y: Math.round(this.y * dpr), zoom: this.scale * dpr }
-    const edited = { settings: this.shown, ...place, clipping: this.clipping }
+    const edited = { settings: this.instead ?? this.shown, ...place, clipping: this.clipping, edges: this.edges, only: this.instead ? null : this.only }
     const before = { settings: this.before, ...place }
     const sliding = this.mode === 'slider' && !this.cropping && !this.holding
     this.divider.hidden = !sliding
@@ -239,13 +285,18 @@ export class Stage {
   }
 }
 
-export const RATIOS = [['free', 'Free'], ['original', 'Original'], ['1:1', '1:1'], ['5:4', '5:4'], ['4:3', '4:3'], ['3:2', '3:2'], ['16:9', '16:9'], ['4:5', '4:5'], ['3:4', '3:4'], ['2:3', '2:3'], ['9:16', '9:16']]
+export const RATIOS = [['free', 'Free'], ['original', 'Original'], ['1:1', '1:1'], ['5:4', '5:4'], ['4:3', '4:3'], ['3:2', '3:2'], ['16:9', '16:9'], ['2:1', '2:1'], ['21:9', '21:9']]
+const lines = (places) => places.map((p) => `M${p} 0V100M0 ${p}H100`).join('')
+/** Lines drawn over the part to keep. */
+export const GUIDES = [['none', 'None', ''], ['thirds', 'Thirds', lines([100 / 3, 200 / 3])], ['golden', 'Golden ratio', lines([38.2, 61.8])], ['grid', 'Grid', lines([12.5, 25, 37.5, 50, 62.5, 75, 87.5])], ['diagonals', 'Diagonals', 'M0 0L100 100M100 0L0 100'], ['center', 'Center', lines([50])]]
 
 /** Marks the part to keep on the picture. `change(crop, done)` hears each move, with `done` at its end. */
 export class Cropper {
   constructor(stage, change) {
     this.stage = stage
     this.box = make('div', 'cropper', stage.over, { hidden: true })
+    this.box.innerHTML = '<svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path/></svg>'
+    this.guide = this.box.querySelector('path')
     for (const y of [-1, 0, 1]) for (const x of [-1, 0, 1]) if (x || y) {
       const grip = make('i', '', this.box)
       Object.assign(grip.dataset, { x, y })
