@@ -1,6 +1,7 @@
-// The extractor page: Curio hands it pictures and model files one at a time; pictures are read from their PNG text and EXIF through the API, models from the files grouped into them and their own header.
-import { fromExif, fromTextChunks } from './pictures.js'
+// The extractor page: Curio hands it pictures, videos and model files one at a time; pictures are read from their PNG text and EXIF through the API, videos from their own tags, models from the files grouped into them and their own header.
+import { fromExif, fromTextChunks, fromVideo } from './pictures.js'
 import { readModel } from './models.js'
+import { videoTexts } from './videos.js'
 
 const curio = Curio.connect()
 
@@ -33,10 +34,15 @@ async function pictures(data) {
   return values(pairs)
 }
 
+const READERS = {
+  pictures,
+  videos: async (data) => values(fromVideo(await videoTexts(data.fileUrl, data.size))),
+  models: async (data) => values(Object.entries(await readModel(data))),
+}
+
 curio.on('plugin.extract', async ({ data }) => {
   try {
-    const read = data.reader.endsWith('/models') ? values(Object.entries(await readModel(data))) : await pictures(data)
-    curio.extractDone(data.request, read)
+    curio.extractDone(data.request, await READERS[data.reader.split('/').pop()](data))
   } catch (e) {
     curio.extractDone(data.request, null, e?.message || String(e))
   }

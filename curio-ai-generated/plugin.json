@@ -5,7 +5,7 @@
   "min_curio": "1.5.0",
   "author": "Curio",
   "icon": "sparkles",
-  "description": "Shows prompts and settings for AI-generated pictures, plus metadata, previews and Civitai downloads for images and models.",
+  "description": "Shows prompts and settings for AI-generated pictures and videos, plus metadata, previews and Civitai downloads for images and models.",
   "permissions": ["library.read", "files.read", "files.write", "metadata.read", "metadata.write", "network", "cookies", "ui"],
   "network": ["civitai.com", "civitai.red", "civitai.green", "image.civitai.com", "*.civitai.com", "*.civitai.red", "*.civitai.green"],
   "downloaders": [
@@ -98,6 +98,10 @@
   "extractors": [
     { "id": "pictures", "version": 3,
       "exts": ["png", "jpg", "jpeg", "jfif", "tif", "tiff", "webp", "heic", "heif", "avif", "dng", "nef", "cr2", "arw"],
+      "page": "extract.html",
+      "fields": ["prompt", "negative_prompt", "model", "model_hash", "vae", "lora", "lora_strength", "sampler", "scheduler", "steps", "cfg", "seed", "denoise", "clip_skip", "software"] },
+    { "id": "videos", "version": 1,
+      "exts": ["mp4", "m4v", "mov", "webm", "mkv"],
       "page": "extract.html",
       "fields": ["prompt", "negative_prompt", "model", "model_hash", "vae", "lora", "lora_strength", "sampler", "scheduler", "steps", "cfg", "seed", "denoise", "clip_skip", "software"] },
     { "id": "models", "version": 3,

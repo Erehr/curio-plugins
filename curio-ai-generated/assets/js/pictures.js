@@ -1,4 +1,4 @@
-// Generation settings kept in pictures: PNG text chunks, EXIF comments and the text tags ComfyUI writes into WebP, as `[key, value]` pairs, the first of a key winning.
+// Generation settings kept in pictures and videos: PNG text chunks, EXIF comments, the text tags ComfyUI writes into WebP and those of a video, as `[key, value]` pairs, the first of a key winning.
 import { analyze, displayName, loraTags } from './comfy.js'
 
 const SETTING_KEY = /(?:^|,\s*)[A-Za-z][\w \-/()]*:\s/g
@@ -123,7 +123,23 @@ export function fromExif(tags) {
   return out
 }
 
-/** Generation text kept in an EXIF comment. Those also hold camera and encoder notes ("CREATOR: gd-jpeg ..."), so A1111 text counts only with a negative prompt or a real setting. */
+/** The generation settings in a video's `texts`, by name in lower case. */
+export function fromVideo(texts) {
+  const { comment, ...chunks } = texts
+  const parsed = {}
+  if (chunks.prompt) {
+    parsed.prompt = tryParseJson(chunks.prompt)
+    // Video Helper Suite wrote the graph as text within text
+    if (typeof parsed.prompt?.value === 'string') parsed.prompt = tryParseJson(parsed.prompt.value)
+  }
+  const out = fromTextChunks(chunks, parsed)
+  if (out.length || !comment) return out
+  // before that it put both into the comment
+  const both = tryParseJson(comment)?.value
+  return both?.prompt && both.workflow ? fromVideo({ prompt: JSON.stringify(both.prompt), workflow: JSON.stringify(both.workflow) }) : fromComment(comment)
+}
+
+/** Generation text kept in a comment. Those also hold camera and encoder notes ("CREATOR: gd-jpeg ..."), so A1111 text counts only with a negative prompt or a real setting. */
 function fromComment(text) {
   text = text.replace(/^\u0000+|\u0000+$/g, '').trim()
   if (!text) return []

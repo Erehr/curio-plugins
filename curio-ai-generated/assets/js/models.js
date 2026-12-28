@@ -9,7 +9,7 @@ const MAX_HEADER = 64 * 1024 * 1024
 const MAX_SIDECAR = 8 * 1024 * 1024
 
 /** The bytes of `url` from `start` up to `end` (exclusive), by a Range request. */
-async function range(url, start, end) {
+export async function range(url, start, end) {
   const r = await fetch(url, { headers: { Range: `bytes=${start}-${end - 1}` } })
   if (!r.ok) throw new Error(`The file can't be read (${r.status})`)
   const b = new Uint8Array(await r.arrayBuffer())
