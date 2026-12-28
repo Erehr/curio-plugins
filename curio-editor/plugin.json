@@ -1,0 +1,12 @@
+{
+  "id": "curio.editor",
+  "name": "Editor",
+  "version": "0.1.0",
+  "min_curio": "1.5.0",
+  "author": "Curio",
+  "icon": "adjustments-horizontal",
+  "description": "Adjusts the light, color and crop of a picture without changing the original, with presets and a comparison before saving.",
+  "permissions": ["library.read", "metadata.read", "metadata.write", "files.read", "files.write", "ui"],
+  "windows": [{ "id": "edit", "title": "Editor", "page": "index.html", "icon": "adjustments-horizontal", "width": 1280, "height": 820, "multiple": false }],
+  "actions": [{ "id": "edit", "title": "Edit", "icon": "adjustments-horizontal", "where": ["item-menu", "viewer", "toolbar"], "selection": "some", "kinds": ["image"], "opens": "edit" }]
+}

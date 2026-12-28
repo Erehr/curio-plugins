@@ -79,4 +79,4 @@ Others tried:
 | `js/compare.js` | The comparison |
 | `js/encoders.js`, `js/metadata.js`, `js/picture.js`, `js/tiff.js` | Pictures and their metadata read and written |
 
-`encoders.js`, `metadata.js`, `picture.js`, `start-worker.js` and `tiff.js` are the same in `curio-converter` and `curio-photo-editor`, `compare.js` in `curio-converter`, `file.js` and `file-worker.js` in `curio-photo-editor`. A change belongs in all of them.
+`encoders.js`, `metadata.js`, `picture.js`, `start-worker.js` and `tiff.js` are the same in `curio-converter` and `curio-editor`, `compare.js` in `curio-converter`, `file.js` and `file-worker.js` in `curio-editor`. A change belongs in all of them.

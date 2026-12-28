@@ -1,4 +1,4 @@
-# Photo editor
+# Editor
 
 Adjusts the light, color and crop of one picture at a time. The original stays as it is unless saving over it is chosen. The plugin makes no connections.
 
@@ -6,7 +6,7 @@ Adjusts the light, color and crop of one picture at a time. The original stays a
 
 1. Run `node get-lib.mjs` in this folder. It fetches the encoders into `lib/`, about 4 MB, which isn't in Git.
 2. In Curio go to **Settings › Plugins › Add plugin folder** and choose this folder. It needs a build after 1.5.0, whose `item.writeUrl` can change an asset's type and save a file into a group, and which has `item.setMain`. Set `min_curio` to that version once it is released.
-3. Choose **Edit photo** in the menu of a picture or in the viewer, or open **Photo editor** from the Plugins menu and drag a picture onto it.
+3. Choose **Edit** in the menu of a picture or in the viewer, or open **Editor** from the Plugins menu and drag a picture onto it.
 
 ## Use
 

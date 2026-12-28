@@ -1,4 +1,4 @@
-/* Photo editor's own layout on top of /curio/ui/curio.css. */
+/* Editor's own layout on top of /curio/ui/curio.css. */
 [hidden] { display: none !important; }
 :root.curio-kit body { height: 100vh; margin: 0; padding: 0; overflow: hidden; }
 .editor { height: 100%; display: flex; border-top: 1px solid var(--border); position: relative; }

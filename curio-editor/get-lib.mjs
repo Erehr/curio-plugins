@@ -28,7 +28,7 @@ const lib = path.join(import.meta.dirname, 'lib')
 await Promise.all(PACKAGES.map(async (p) => {
   const bytes = await get(`https://registry.npmjs.org/${p.name}/-/${p.name.split('/').at(-1)}-${p.version}.tgz`)
   if (createHash('sha512').update(bytes).digest('base64') !== p.sha512) throw new Error(`${p.name} isn't the file it was tested with`)
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'photo-editor-'))
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'curio-editor-'))
   fs.writeFileSync(path.join(tmp, 'package.tgz'), bytes)
   execFileSync('tar', ['-xzf', 'package.tgz'], { cwd: tmp })
   fs.mkdirSync(path.join(lib, p.to), { recursive: true })

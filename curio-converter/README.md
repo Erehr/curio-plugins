@@ -42,4 +42,4 @@ Converts pictures between JPG, PNG, WebP and AVIF, or makes them smaller in the 
 | `js/pool.js`, `js/worker.js`, `js/start-worker.js` | Several pictures at once |
 | `js/compare.js` | The comparison |
 
-`encoders.js`, `metadata.js`, `picture.js`, `start-worker.js` and `tiff.js` are the same in `curio-upscaler` and `curio-photo-editor`, `compare.js` in `curio-upscaler`. A change belongs in all of them.
+`encoders.js`, `metadata.js`, `picture.js`, `start-worker.js` and `tiff.js` are the same in `curio-upscaler` and `curio-editor`, `compare.js` in `curio-upscaler`. A change belongs in all of them.
