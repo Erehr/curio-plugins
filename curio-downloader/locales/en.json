@@ -24,6 +24,18 @@
       "redditLogin": "Reddit requires login for this post. Send it via Send to Curio with cookies enabled (uncheck \"Save as link\"), or use Firefox cookies.",
       "stopped": "1 file added, then it stopped: {reason} | {count} files added, then it stopped: {reason}",
       "partly": "1 file added, {failed} could not be imported | {count} files added, {failed} could not be imported"
+    },
+    "tools": {
+      "none": "Not found",
+      "computer": "on this computer",
+      "own": "downloaded",
+      "newest": "newest version",
+      "chosen": "chosen under Tools",
+      "downloading": "Downloading {size}",
+      "download": "Download",
+      "update": "Update",
+      "remove": "Remove",
+      "cancel": "Cancel"
     }
   },
   "manifest": {

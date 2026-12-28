@@ -98,10 +98,16 @@ function waitForJob(job, onLine) {
   })
 }
 
-async function findToolPath(name) {
+async function findTool(name) {
   const list = await curio.tool.list().catch(() => [])
-  const found = (list || []).find((t) => t.name === name)
-  return found?.found && found.path ? found.path : null
+  return (list || []).find((t) => t.name === name && t.found && t.path) ?? null
+}
+
+const findToolPath = async (name) => (await findTool(name))?.path ?? null
+
+/** What every run of yt-dlp starts with. The plugin's own copy comes with QuickJS, which yt-dlp uses for YouTube only when told to. */
+async function ytDlpArgs() {
+  return (await findTool('yt-dlp'))?.own ? [...YTDLP_TEXT, '--js-runtimes', 'quickjs'] : YTDLP_TEXT
 }
 
 function hostOf(raw) {
@@ -293,7 +299,7 @@ async function tryExpandPlaylist(data, cfg, yt, state, useExtCookies) {
   const args = [
     '--flat-playlist',
     '--no-warnings',
-    ...YTDLP_TEXT,
+    ...(await ytDlpArgs()),
     '--print',
     'CURIO_ENTRY:{"id":%(id|null)j,"url":%(url|null)j,"webpage_url":%(webpage_url|null)j,"title":%(title|null)j,"duration":%(duration|null)j,"uploader":%(uploader|null)j,"channel":%(channel|null)j,"playlist_uploader":%(playlist_uploader|null)j,"playlist_channel":%(playlist_channel|null)j,"thumbnail":%(thumbnail|null)j}',
   ]
@@ -399,7 +405,7 @@ async function probeYtDlpSingle(data, cfg, yt, state, useExtCookies, audioOnly, 
     '--skip-download',
     '--no-playlist',
     '--no-warnings',
-    ...YTDLP_TEXT,
+    ...(await ytDlpArgs()),
     '--print',
     'CURIO_PROBE:{"title":%(title|null)j,"thumbnail":%(thumbnail|null)j,"duration":%(duration|null)j,"uploader":%(uploader|null)j,"channel":%(channel|null)j,"height":%(height|null)j,"filesize":%(filesize|null)j,"filesize_approx":%(filesize_approx|null)j,"ext":%(ext|null)j,"id":%(id|null)j,"rf0":%(requested_formats.0.filesize|null)j,"rf0a":%(requested_formats.0.filesize_approx|null)j,"rf1":%(requested_formats.1.filesize|null)j,"rf1a":%(requested_formats.1.filesize_approx|null)j}',
   ]
@@ -505,7 +511,7 @@ async function runYtDlp(data, settings, state, fallbackFrom = null) {
   }
   const args = [
     '--newline',
-    ...YTDLP_TEXT,
+    ...(await ytDlpArgs()),
     '--progress',
     '--continue',
     '--no-overwrites',

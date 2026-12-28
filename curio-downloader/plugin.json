@@ -8,6 +8,39 @@
   "description": "Downloads videos, audio and image galleries directly into Curio using yt-dlp and gallery-dl.",
   "permissions": ["library.read", "files.write", "exec", "cookies"],
   "tools": ["yt-dlp", "gallery-dl", "ffmpeg"],
+  "tool_downloads": {
+    "yt-dlp": {
+      "with": ["qjs"],
+      "sums": "https://github.com/yt-dlp/yt-dlp/releases/latest/download/SHA2-256SUMS",
+      "files": {
+        "windows-x86_64": "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe",
+        "windows-aarch64": "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_arm64.exe",
+        "linux-x86_64": "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_linux",
+        "linux-aarch64": "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_linux_aarch64",
+        "macos-x86_64": "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_macos",
+        "macos-aarch64": "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_macos"
+      }
+    },
+    "gallery-dl": {
+      "sums": "https://codeberg.org/mikf/gallery-dl/releases/download/latest/SHA256SUMS",
+      "files": {
+        "windows-x86_64": "https://codeberg.org/mikf/gallery-dl/releases/download/latest/gallery-dl.exe",
+        "windows-aarch64": "https://codeberg.org/mikf/gallery-dl/releases/download/latest/gallery-dl.exe",
+        "linux-x86_64": "https://codeberg.org/mikf/gallery-dl/releases/download/latest/gallery-dl.bin"
+      }
+    },
+    "qjs": {
+      "files": {
+        "windows-x86_64": "https://github.com/quickjs-ng/quickjs/releases/latest/download/qjs-windows-x86_64.exe",
+        "windows-aarch64": "https://github.com/quickjs-ng/quickjs/releases/latest/download/qjs-windows-x86_64.exe",
+        "linux-x86_64": "https://github.com/quickjs-ng/quickjs/releases/latest/download/qjs-linux-x86_64",
+        "linux-aarch64": "https://github.com/quickjs-ng/quickjs/releases/latest/download/qjs-linux-aarch64",
+        "macos-x86_64": "https://github.com/quickjs-ng/quickjs/releases/latest/download/qjs-darwin-x86_64",
+        "macos-aarch64": "https://github.com/quickjs-ng/quickjs/releases/latest/download/qjs-darwin-arm64"
+      }
+    }
+  },
+  "settings": "settings.html",
   "fields": [
     { "key": "artist", "label": "Artist", "type": "text", "widget": "row" }
   ],
