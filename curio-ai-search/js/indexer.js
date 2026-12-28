@@ -39,11 +39,10 @@ export class Indexer {
     this.#report()
   }
 
-  /** Lets the pictures of `ids` be read again, as their thumbnails are new. */
-  forget(ids) {
-    const those = new Set(ids)
-    for (const id of those) for (const known of [this.skipped, this.taken]) known.delete(id)
-    this.vectors.keep((id) => !those.has(id))
+  /** Has the pictures of `ids`, or of all without any, tried again that had no thumbnail before: the first one doesn't change an item's version. */
+  retry(ids) {
+    if (!ids.length) this.skipped.clear()
+    for (const id of ids) this.skipped.delete(id)
   }
 
   /** Whether a tag that items had is no longer in the library under that name. */
@@ -65,7 +64,7 @@ export class Indexer {
       before = total
       for (const i of items) {
         for (const t of i.tags) this.tags.add(t)
-        found.set(i.id, { id: i.id, name: i.name, pictured: PICTURED.includes(i.kind), stamp: `${i.modified}:${i.size}`, ok: i.status === 'Available', own: textsOf(i), folders: i.folders.map((f) => f.id), path: i.path })
+        found.set(i.id, { id: i.id, name: i.name, pictured: PICTURED.includes(i.kind), stamp: `${i.modified}:${i.size}:${i.thumbnailVersion}`, ok: i.status === 'Available', own: textsOf(i), folders: i.folders.map((f) => f.id), path: i.path })
       }
       if (offset + items.length >= total || !items.length) return
     }

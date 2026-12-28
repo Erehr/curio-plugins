@@ -247,7 +247,7 @@ document.addEventListener('visibilitychange', () => embedder.hold(ready && onSho
 
 for (const event of ['items.added', 'items.removed', 'items.changed']) curio.on(event, ({ data }) => {
   if (data.what === 'palette') return
-  if (data.what === 'thumbnail') indexer?.forget(data.ids)
+  if (data.what === 'thumbnail') indexer?.retry(data.ids)
   lookSoon(data.ids.length ? data.ids : null)
 })
 // also told of when a tag is given to an item, and without the items that a renamed or deleted one was on
