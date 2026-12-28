@@ -6,8 +6,7 @@ const curio = Curio.connect()
 const $ = (id) => document.getElementById(id)
 const channel = new BroadcastChannel('ai-search')
 const DETAILS = { fast: 'Fast', standard: 'Standard', precise: 'Precise' }
-const model = await fitted(MODELS[0])
-let settings = {}
+let [model, settings] = await Promise.all([fitted(MODELS[0]), curio.plugin.settings.get()])
 
 const act = (id, event, work) => $(id).addEventListener(event, () => work().catch((e) => curio.ui.notify({ text: e.message, kind: 'error' })))
 const save = (values) => curio.plugin.settings.set({ values: Object.assign(settings, values) })
@@ -59,7 +58,7 @@ curio.on('plugin.settingsChanged', ({ data }) => {
   draw()
 })
 
-settings = await curio.plugin.settings.get()
 draw()
-await Promise.all([drawIndex(), drawModel()])
+// shown once filled in, as Curio unfolds it at the height it has then
+await Promise.all([drawIndex(), drawModel()]).finally(() => (document.body.hidden = false))
 setInterval(() => drawIndex().catch(() => {}), 5000)

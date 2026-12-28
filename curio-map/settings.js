@@ -22,4 +22,5 @@ $('remove').onclick = async () => {
 }
 channel.onmessage = () => draw().catch(() => {})
 
-await draw()
+// shown once filled in, as Curio unfolds it at the height it has then
+await draw().finally(() => (document.body.hidden = false))
