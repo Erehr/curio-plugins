@@ -1,0 +1,25 @@
+The LocalSR model weights in this project are licensed under the Creative Commons Attribution 4.0
+International licence (CC BY 4.0):
+https://creativecommons.org/licenses/by/4.0/
+Full legal code: https://creativecommons.org/licenses/by/4.0/legalcode
+
+This covers the LocalSR PULSE weights in the top folder of this repository, in every published format:
+
+  - the *.safetensors files, and
+  - their ONNX exports, *.onnx (FP32) and *_fp16.onnx (FP16), made from the same weights with export_onnx.py.
+
+For example 4xLocalSRPhoto_PULSE-64x8.safetensors, 4xLocalSRPhoto_PULSE-64x8.onnx and
+4xLocalSRPhoto_PULSE-64x8_fp16.onnx are one model under one licence.
+
+Copyright (c) 2026 Hermes Reisner
+
+When you use or share the weights, or anything derived from them, give credit, for example:
+
+    LocalSR models by Hermes Reisner (https://github.com/HerRei/localsr-models), CC BY 4.0
+
+and say whether you changed them.
+
+The files in the subfolders qwen-image-edit-2511/ and windowseat/ are third-party models, not LocalSR
+weights: their own LICENSE and NOTICE.md in each subfolder apply, not this file.
+
+The code in this repository (pulse_arch.py, upscale.py, export_onnx.py) is under the MIT licence in LICENSE.

@@ -5,5 +5,8 @@
 *.woff binary
 *.woff2 binary
 *.wasm binary
+*.webp binary
 *.pfb binary
 *.bcmap binary
+# libraries and models as they were downloaded, checked by their hashes in get-lib.mjs
+*/lib/** -text linguist-vendored
