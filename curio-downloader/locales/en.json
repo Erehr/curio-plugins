@@ -66,6 +66,14 @@
               "av01": "Prefer AV1 (smallest)"
             }
           },
+          "audioCodec": {
+            "label": "Audio codec",
+            "options": {
+              "auto": "Auto (best available)",
+              "opus": "Prefer Opus (best quality)",
+              "aac": "Prefer AAC (most compatible)"
+            }
+          },
           "subtitles": {
             "label": "Subtitles",
             "options": {

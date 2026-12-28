@@ -89,6 +89,17 @@
           ]
         },
         {
+          "key": "audioCodec",
+          "label": "Audio codec",
+          "kind": "select",
+          "default": "auto",
+          "options": [
+            { "value": "auto", "label": "Auto (best available)" },
+            { "value": "opus", "label": "Prefer Opus (best quality)" },
+            { "value": "aac", "label": "Prefer AAC (most compatible)" }
+          ]
+        },
+        {
           "key": "subtitles",
           "label": "Subtitles",
           "kind": "select",

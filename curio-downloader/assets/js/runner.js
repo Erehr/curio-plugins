@@ -11,6 +11,7 @@ const RUN_SECONDS = 86400
 const YTDLP_TEXT = ['--no-color', '--encoding', 'utf-8']
 const GALLERY_TEXT = ['-o', 'output.stdout.encoding=utf-8', '-o', 'output.stderr.encoding=utf-8']
 const CHROMIUM_BROWSERS = new Set(['chrome', 'edge', 'vivaldi', 'brave', 'opera'])
+const AUDIO_CODECS = { opus: '[acodec^=opus]', aac: "[acodec~='^(mp4a|aac)']" }
 const MIXED_VIDEO_HOSTS = /(?:^|\.)(?:reddit\.com|redd\.it|twitter\.com|x\.com|instagram\.com|bsky\.app|tumblr\.com)$/i
 
 curio.on('job.output', ({ data }) => {
@@ -371,11 +372,26 @@ function codecSortOf(cfg) {
   return ''
 }
 
+/** What yt-dlp's `-f` is given, empty for its own choice: the best picture and sound, mostly Opus. */
+function formatOf(cfg, audioOnly) {
+  const container = cfg.container || 'auto'
+  const wanted = AUDIO_CODECS[cfg.audioCodec] || ''
+  if (audioOnly) {
+    // sound that is AAC or Opus already goes into such a file as it is
+    const codec = wanted || AUDIO_CODECS[container === 'm4a' ? 'aac' : container] || ''
+    return [...new Set([`bestaudio${codec}`, 'bestaudio', 'best'])].join('/')
+  }
+  const cap = /^\d+$/.test(cfg.resolution) ? `[height<=${cfg.resolution}]` : ''
+  const mp4 = container === 'mp4' && !codecSortOf(cfg) ? '[ext=mp4]' : ''
+  const audio = wanted || (mp4 && '[ext=m4a]')
+  if (!cap && !mp4 && !audio) return ''
+  const video = `bestvideo${cap}`
+  return [...new Set([`${video}${mp4}+bestaudio${audio}`, `${video}${mp4}+bestaudio`, `${video}+bestaudio`, `best${cap}`, 'best'])].join('/')
+}
+
 /** Fetches title, cover thumbnail, duration and estimated size via a compact `--print` line (never truncated by `job.output`), then parks the row as `ready`. */
 async function probeYtDlpSingle(data, cfg, yt, state, useExtCookies, audioOnly, targetUrl, soft = false) {
   const { id } = data
-  const resolution = cfg.resolution || 'best'
-  const container = cfg.container || 'auto'
   const codecSort = codecSortOf(cfg)
   const args = [
     '--skip-download',
@@ -387,13 +403,9 @@ async function probeYtDlpSingle(data, cfg, yt, state, useExtCookies, audioOnly, 
   ]
   const ffmpegPath = await findToolPath('ffmpeg')
   if (ffmpegPath) args.push('--ffmpeg-location', ffmpegPath)
-  if (audioOnly) {
-    args.push('-f', 'bestaudio/best')
-  } else {
-    const cap = /^\d+$/.test(resolution) ? resolution : null
-    if (cap) args.push('-f', `bestvideo[height<=${cap}]+bestaudio/best[height<=${cap}]/best`)
-    if (codecSort) args.push('-S', codecSort)
-  }
+  const format = formatOf(cfg, audioOnly)
+  if (format) args.push('-f', format)
+  if (codecSort && !audioOnly) args.push('-S', codecSort)
   const cookiesBrowser = cookieBrowserOf(cfg)
   if (useExtCookies) args.push('--cookies', '{cookies}')
   else if (cookiesBrowser) args.push('--cookies-from-browser', cookiesBrowser)
@@ -508,22 +520,14 @@ async function runYtDlp(data, settings, state, fallbackFrom = null) {
   const ffmpegPath = await findToolPath('ffmpeg')
   if (ffmpegPath) args.push('--ffmpeg-location', ffmpegPath)
 
+  const format = formatOf(cfg, audioOnly)
+  if (format) args.push('-f', format)
   if (audioOnly) {
-    args.push('-f', 'bestaudio/best', '-x')
+    args.push('-x')
     if (['mp3', 'm4a', 'opus'].includes(container)) args.push('--audio-format', container, '--audio-quality', '0')
     if (ffmpegPath) args.push('--embed-thumbnail', '--convert-thumbnails', 'jpg', '--add-metadata')
   } else {
-    const cap = /^\d+$/.test(resolution) ? resolution : null
     const codecSort = codecSortOf(cfg)
-    const preferMp4 = container === 'mp4' && !codecSort
-    if (cap) {
-      const fmt = preferMp4
-        ? `bestvideo[height<=${cap}][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=${cap}]+bestaudio/best[height<=${cap}]/best`
-        : `bestvideo[height<=${cap}]+bestaudio/best[height<=${cap}]/best`
-      args.push('-f', fmt)
-    } else if (preferMp4) {
-      args.push('-f', 'bestvideo[ext=mp4]+bestaudio[ext=m4a]/bestvideo+bestaudio/best')
-    }
     if (codecSort) args.push('-S', codecSort)
     if (['mp4', 'mkv', 'webm'].includes(container)) args.push('--merge-output-format', container === 'webm' ? 'webm/mkv' : container)
     if (ffmpegPath) args.push('--add-metadata')
