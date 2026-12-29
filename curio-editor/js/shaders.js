@@ -1,4 +1,4 @@
-// What the graphics card runs. The order of the steps and much of the math in `DEVELOP` follow LightCraft (Apache 2.0, see README.md), simplified and in GLSL.
+// What the graphics card runs. The order of the steps and much of the math in `DEVELOP` follow LightCraft (https://github.com/storytold/lightcraft, Apache License 2.0), simplified and in GLSL.
 import { BANDS } from './settings.js'
 
 const HEAD = `#version 300 es

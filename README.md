@@ -55,14 +55,10 @@ Everything runs on the computer, without online AI services. A plugin connects o
 - **In Curio's own grid**: up to 5,000 results, best match first, narrowed with the Filter bar.
 - **Local model**: EmbeddingGemma 2 is downloaded once, about 290 MB, and uses the graphics card where it can.
 
-More: [`curio-ai-search`](curio-ai-search/)
-
 ### Map
 
 - **Offline**: the world map comes with the plugin. Street maps around the photos, or for the area on screen, can be downloaded once.
 - **Works with search**: the search box and Filter bar narrow what is on the map, and photos of an area open in the grid.
-
-More: [`curio-map`](curio-map/)
 
 ### Editor
 
@@ -70,45 +66,34 @@ More: [`curio-map`](curio-map/)
 - **Crop**: fixed ratios, straightening, perspective and lens distortion.
 - **Versions**: a save adds a version grouped with the original by default. It opens again with its sliders.
 
-More: [`curio-editor`](curio-editor/)
-
 ### Converter
 
 - **Current encoders**: JPEGLI and MozJPEG for JPG, OxiPNG and libimagequant for PNG, libwebp and libavif.
 - **One picture or many**: with or without loss, compared with the original before anything is saved.
 - **Details are kept**: tags, rating, notes and fields, and EXIF, XMP and the prompts of image generators. What won't fit in the new format is named before saving.
 
-More: [`curio-converter`](curio-converter/)
-
 ### Upscaler
 
-- **Three models included**: small and fast. A photo of 0.3 megapixels takes under a second on an RTX 2070, one of 12 megapixels about 19 seconds. Without a graphics card it takes about 25 times longer.
-- **Other models**: ONNX files put in the plugin's folder are listed too, also those that clean a picture without enlarging it.
-
-More: [`curio-upscaler`](curio-upscaler/)
+- **Three models included**: small and fast, for photos, illustrations and anime. They also run without a graphics card, only slower.
+- **Other models**: ONNX files put in the folder opened beside **Model** are listed too, also those that clean a picture without enlarging it. `to-onnx.py` in the plugin's folder converts `.pth` and `.safetensors` files.
+- **Models to start with**: [NomosWebPhoto](https://github.com/Phhofm/models/releases/tag/4xNomosWebPhoto_RealPLKSR) and [Nomos2](https://github.com/Phhofm/models/releases/tag/4xNomos2_realplksr_dysample) for photos, [Adore](https://github.com/renarchi/Re-SISR/releases/tag/Adore) for anime, [Texel](https://huggingface.co/TheRizzlers/Texel-4.5) for game textures, [DeNoise](https://github.com/Phhofm/models/releases/tag/1xDeNoise_realplksr_otf) and [DeJPG](https://github.com/Phhofm/models/releases/tag/1xDeJPG_realplksr_otf) for cleaning.
 
 ### Book Metadata
 
 - **Four sources**: Goodreads, Apple Books, Open Library and Google Books, with a manual search and Kindle covers. Everything found can be reviewed before it is applied.
 - **EPUB files**: optionally, details and cover are written into the file, its code is cleaned, and EPUB 2 becomes EPUB 3. The original goes to the Recycle Bin.
 
-More: [`curio-book-metadata`](curio-book-metadata/)
-
 ### AI generation
 
-- **Prompts and settings**: from ComfyUI, Stable Diffusion WebUI (A1111, Forge), Fooocus, SwarmUI, InvokeAI and NovelAI pictures, and from ComfyUI videos. Each is a field to search and filter by.
+- **Prompts and settings**: from ComfyUI, Stable Diffusion WebUI (A1111, Forge), Fooocus, SwarmUI, InvokeAI and NovelAI pictures, and from ComfyUI videos. Each is a field to search and filter by. The [documentation](https://erehr.github.io/curio/features/viewer/ai/) lists them.
 - **Model files**: checkpoints and LoRAs are grouped with their previews and Civitai details. Opening one shows every picture made with it.
 - **Civitai downloads**: images, posts, user profiles and models, with their artist, settings and tags.
-
-More: [AI metadata](https://erehr.github.io/curio/features/viewer/ai/)
 
 ### Downloader
 
 - **yt-dlp**: YouTube, Vimeo, Twitch, TikTok, SoundCloud, Bandcamp and more, with channels and playlists split into entries of their own.
 - **gallery-dl**: Pixiv, X, Instagram, ArtStation, DeviantArt, Danbooru, Bluesky, Reddit and more.
-- **Installed programs or separate copies**: installed ones are used by default. The plugin's settings can download, update and remove copies.
-
-More: [`curio-downloader`](curio-downloader/)
+- **Installed programs or separate copies**: installed ones are used by default. The plugin's settings can download, update and remove copies. FFmpeg is needed to join separate video and sound in the best quality.
 
 ---
 
@@ -160,4 +145,9 @@ These plugins also serve as examples for Curio's plugin platform: views with the
 
 ## Credits and License
 
-All plugins in this repository are free software under the **GNU General Public License v3.0** ([LICENSE](LICENSE)), matching Curio itself. Libraries, models and map data that come with a plugin have licenses of their own, named in its README and in its `lib/` folder.
+All plugins in this repository are free software under the **GNU General Public License v3.0** ([LICENSE](LICENSE)), matching Curio itself. Libraries, models and map data that come with a plugin keep their own licenses, which are in its `lib/` folder.
+
+- **Map**: map data © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors, ODbL, drawn with MapLibre GL JS, PMTiles and the Protomaps styles.
+- **Upscaler**: [LocalSR models](https://github.com/HerRei/localsr-models) by Hermes Reisner, CC BY 4.0, unchanged.
+- **Editor**: the order of the steps and much of their math follow [LightCraft](https://github.com/storytold/lightcraft), Apache License 2.0. Icons by [Tabler](https://tabler.io/icons), MIT.
+- **Converter, Editor and Upscaler**: encoders from [jSquash](https://github.com/jamsinclair/jSquash) and [jpegli-wasm](https://www.npmjs.com/package/@winrisef/jpegli-wasm).
