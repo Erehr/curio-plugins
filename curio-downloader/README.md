@@ -12,7 +12,7 @@ These programs do the work. Curio finds installed ones by itself, and they can b
 
 Without an installation, **Download** in the plugin's settings (**Settings › Plugins › Downloader**) or in the **Downloads** window gets yt-dlp or gallery-dl from its own project, checked by its published hash. yt-dlp comes with QuickJS, which YouTube needs. **Update** and **Remove** are beside it. Nothing is downloaded or checked for updates until a button is pressed, and an installed program stays the default.
 
-No programs are bundled with the plugin, which is HTML and JavaScript on Windows, macOS and Linux. Android can't run it. On [`curio-server`](https://erehr.github.io/curio/features/libraries/server/#programs-for-plugins) the programs go in the `tools` folder.
+The plugin works on Windows, macOS and Linux and brings no programs of its own. Android can't run it. On [`curio-server`](https://erehr.github.io/curio/features/libraries/server/#programs-for-plugins) the programs go in the `tools` folder.
 
 ## Installation
 

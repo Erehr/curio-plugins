@@ -22,7 +22,7 @@
 
 ## Overview
 
-Each folder of this repository is a plugin of its own for [**Curio**](https://github.com/Erehr/curio). They use only Curio's public API, a `plugin.json` manifest and sandboxed plugin pages, and nothing inside Curio depends on them.
+Each folder of this repository is a plugin for [**Curio**](https://github.com/Erehr/curio), made only with its public [plugin API](https://erehr.github.io/curio/plugins/).
 
 Everything runs on the computer, without online AI services. A plugin connects only to the sites listed under [Permissions](#permissions).
 
@@ -98,7 +98,7 @@ Folder and details: [`curio-editor`](curio-editor/)
 
 - **Current encoders**: JPEGLI and MozJPEG for JPG, OxiPNG and libimagequant for PNG, libwebp and libavif.
 - **Smaller files**: pictures can keep their format and only get smaller, with or without loss.
-- **Nothing left behind**: tags, rating, notes and fields stay, and so do EXIF, XMP and the prompts of image generators. What won't fit in the new format is named before saving.
+- **Details are kept**: tags, rating, notes and fields stay, and so do EXIF, XMP and the prompts of image generators. What won't fit in the new format is named before saving.
 - **Compare**: with the original in four ways, before anything is saved.
 
 <img src=".github/images/converter.webp" alt="Converter comparing a JPG with its WebP, which is 13% smaller" width="800">
@@ -114,7 +114,7 @@ Folder and details: [`curio-converter`](curio-converter/)
 
 - **Three models included**: small and fast. A photo of 0.3 megapixels takes under a second on an RTX 2070, one of 12 megapixels about 19 seconds.
 - **Other models**: ONNX files put in the plugin's folder are listed too, also those that clean a picture without enlarging it. The plugin's page names some to start with.
-- **Compare**: with the original, and only what is in view is worked out for it.
+- **Compare**: with the original, before the whole picture is enlarged.
 - **Without a graphics card**: the processor does the work, about 25 times slower.
 
 <img src=".github/images/upscaler.webp" alt="Upscaler comparing a photo of cable cars with one twice as large" width="800">
@@ -158,7 +158,7 @@ Folder and details: [`curio-book-metadata`](curio-book-metadata/)
 
 - **yt-dlp**: YouTube, Vimeo, Twitch, TikTok, SoundCloud, Bandcamp and more, with channels and playlists split into entries of their own.
 - **gallery-dl**: Pixiv, X, Instagram, ArtStation, DeviantArt, Danbooru, Bluesky, Reddit and more.
-- **The computer's own programs, or copies of its own**: installed ones are used by default. The plugin's settings can download, update and remove copies, only when a button is pressed.
+- **Installed programs or separate copies**: installed ones are used by default. The plugin's settings can download, update and remove copies, only when a button is pressed.
 - **Options**: quality, format, video and audio codec, subtitles, speed limit, cookies and extra flags.
 
 Folder and details: [`curio-downloader`](curio-downloader/)
@@ -171,15 +171,15 @@ Folder and details: [`curio-downloader`](curio-downloader/)
 
 1. Download the ZIP file of a plugin from the [latest release](https://github.com/Erehr/curio-plugins/releases/latest). It doesn't need to be unpacked.
 2. In Curio open **Settings › Plugins**, choose **Add plugin › From ZIP file** and select it. The plugin is then on in every library, with the permissions it asks for.
-3. For files that are in a library already, expand **AI generation** there and choose **Rescan missing**. The other plugins need no rescan.
+3. After adding **AI generation**, expand it there and choose **Rescan missing** to read files that were in the library before. The other plugins don't need this.
 
 To update a plugin, add its newer ZIP file. Settings and data stay.
 
-- **On Android**: tap **Add from ZIP file** in **Settings › Plugins** with a library of the phone open. Downloader doesn't load there, as Android lets apps add no programs. AI search, Converter, Editor and Upscaler are made for a computer.
+- **On Android**: tap **Add from ZIP file** in **Settings › Plugins** with a library of the phone open. Downloader doesn't load there, because Android doesn't let an app add programs. AI search, Converter, Editor and Upscaler are made for a computer.
 - **On `curio-server`**: copy the unpacked folder into `plugins` in the data folder and restart. See [Plugins on a server](https://erehr.github.io/curio/features/libraries/server/#plugins). AI search needs Curio on a computer.
 - **From a checkout of this repository**: choose **Add plugin › From folder** and one of the folders. Curio uses it where it is.
 
-Plugins released together have the version of Curio they need. Curio names the version when its own is older.
+A plugin needs the version of Curio it was released with, or a newer one. An older Curio keeps it off and names the version needed.
 
 ---
 
