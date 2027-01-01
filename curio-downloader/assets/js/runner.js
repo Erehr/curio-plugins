@@ -522,7 +522,7 @@ async function runYtDlp(data, settings, state, fallbackFrom = null) {
     '-o', '%(title).60B [%(id).80B].%(ext)s',
     '--progress-template', 'download:CURIO_PROG:{"done":%(progress.downloaded_bytes|null)j,"total":%(progress.total_bytes|null)j,"est":%(progress.total_bytes_estimate|null)j,"speed":%(progress._speed_str|null)j,"title":%(info.title|null)j}',
     '--print', 'before_dl:CURIO_META:{"title":%(title|null)j,"thumbnail":%(thumbnail|null)j}',
-    '--print', 'after_move:CURIO_FILE:{"path":%(filepath|null)j,"title":%(title|null)j,"url":%(webpage_url|null)j,"artist":%(artist|null)j,"creator":%(creator|null)j,"channel":%(channel|null)j,"uploader":%(uploader|null)j,"subs":%(requested_subtitles.:.filepath|null)j}',
+    '--print', 'after_move:CURIO_FILE:{"path":%(filepath|null)j,"title":%(title|null)j,"url":%(webpage_url|null)j,"artist":%(artist|null)j,"creator":%(creator|null)j,"channel":%(channel|null)j,"uploader":%(uploader|null)j,"subs":%(requested_subtitles.:.filepath|null)j,"covers":%(thumbnails.:.filepath|null)j}',
   ]
 
   const ffmpegPath = await findToolPath('ffmpeg')
@@ -539,6 +539,8 @@ async function runYtDlp(data, settings, state, fallbackFrom = null) {
     if (codecSort) args.push('-S', codecSort)
     if (['mp4', 'mkv', 'webm'].includes(container)) args.push('--merge-output-format', container === 'webm' ? 'webm/mkv' : container)
     if (ffmpegPath) args.push('--add-metadata')
+    // a YouTube video's own cover says more than its first frame
+    if (yt.isYt) args.push('--write-thumbnail', ...(ffmpegPath ? ['--convert-thumbnails', 'jpg'] : []))
   }
 
   if (yt.isAutoMix || data.expanded) args.push('--no-playlist')
@@ -587,6 +589,7 @@ async function runYtDlp(data, settings, state, fallbackFrom = null) {
         })
         if (res?.ids?.length || res?.duplicates?.length) imported++
         for (const err of res?.errors || []) log = appendLog(log, String(err))
+        if (entry.cover && res?.ids?.length) await curio.item.setThumbnail({ ids: res.ids, path: entry.cover }).catch((e) => (log = appendLog(log, `Cover: ${e?.message || e}`)))
       } catch (e) {
         log = appendLog(log, e?.message || String(e))
       }
@@ -641,7 +644,8 @@ async function runYtDlp(data, settings, state, fallbackFrom = null) {
         const sourceUrl = typeof f?.url === 'string' && f.url.trim() ? f.url.trim() : targetUrl
         // For video downloads prefer channel/uploader so YouTube's Content ID background-music credit does not override the channel name.
         const artist = audioOnly ? pickArtist(f?.artist, f?.creator, f?.channel, f?.uploader) : pickArtist(f?.channel, f?.uploader, f?.creator, f?.artist)
-        enqueueImport({ path: fullPath, name, url: sourceUrl, artist, companions: subtitles === 'sidecar' ? subtitleCompanions(run.folder, f?.subs) : [] })
+        const cover = resolvePath(run.folder, (Array.isArray(f?.covers) ? f.covers : []).filter(Boolean).at(-1))
+        enqueueImport({ path: fullPath, name, url: sourceUrl, artist, cover, companions: subtitles === 'sidecar' ? subtitleCompanions(run.folder, f?.subs) : [] })
       } catch {
         /* ignore malformed line */
       }
